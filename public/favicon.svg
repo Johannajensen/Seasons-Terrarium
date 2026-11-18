@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="jar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#80e5ff" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#46a0c8" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="mnt" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8898a8"/>
+      <stop offset="100%" stop-color="#3d4956"/>
+    </linearGradient>
+    <linearGradient id="grs" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#74b83c"/>
+      <stop offset="100%" stop-color="#427820"/>
+    </linearGradient>
+  </defs>
+  <!-- Wooden base -->
+  <rect x="8" y="52" width="48" height="8" rx="2" fill="#5c3820"/>
+  <rect x="6" y="58" width="52" height="3" rx="1.5" fill="#3a2212"/>
+  <!-- Glass Bell Jar -->
+  <path d="M 14 52 L 14 26 C 14 14 22 8 32 8 C 42 8 50 14 50 26 L 50 52 Z" fill="url(#jar)" stroke="#a6e8ff" stroke-width="1.5"/>
+  <circle cx="32" cy="7" r="3" fill="#a6e8ff"/>
+  <!-- Mountain inside -->
+  <polygon points="18,52 28,30 38,52" fill="url(#mnt)"/>
+  <polygon points="26,34 28,30 31,34 29,35" fill="#ffffff"/>
+  <polygon points="30,52 42,34 48,52" fill="#4d5966"/>
+  <!-- Meadow & Water -->
+  <ellipse cx="32" cy="51" rx="14" ry="3" fill="url(#grs)"/>
+  <ellipse cx="38" cy="51" rx="6" ry="2" fill="#38a5c4"/>
+  <!-- Sun -->
+  <circle cx="23" cy="20" r="3" fill="#ffe066"/>
+</svg>
