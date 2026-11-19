@@ -744,7 +744,7 @@ export function createRain(water) {
   group.name = '降雨与地表水面飞溅系统'
 
   // ---- 1. 雨丝系统 (Directional Rain Streaks Instanced Billboard Ribbons) ----
-  const N = 980
+  const N = 1450
   const rand = rng(42)
 
   const dropX = new Float32Array(N)
@@ -776,15 +776,15 @@ export function createRain(water) {
   }
 
   for (let i = 0; i < N; i++) {
-    dropX[i] = (rand() - 0.5) * 1.50
-    dropZ[i] = (rand() - 0.5) * 0.94
+    dropX[i] = (rand() - 0.5) * 1.64
+    dropZ[i] = (rand() - 0.5) * 1.08
     dropSpeeds[i] = 2.8 + rand() * 1.4 // 高速自然雨速 2.8 ~ 4.2 m/s
-    dropLengths[i] = 0.048 + rand() * 0.032 // 细长雨丝长度 4.8 ~ 8.0 cm
+    dropLengths[i] = 0.052 + rand() * 0.035 // 细长雨丝长度 5.2 ~ 8.7 cm
     const imp = getImpact(dropX[i], dropZ[i])
     dropImpactY[i] = imp.y
     dropIsWater[i] = imp.isWater ? 1 : 0
     // 初始状态分散在云底与落点之间
-    dropY[i] = dropImpactY[i] + rand() * (0.72 - dropImpactY[i])
+    dropY[i] = dropImpactY[i] + rand() * (0.75 - dropImpactY[i])
   }
 
   const centers = new Float32Array(N * 3)
@@ -808,7 +808,7 @@ export function createRain(water) {
   const rainUniforms = {
     uWind: { value: 0.12 },
     uColor: { value: new THREE.Color('#D8EEFC') },
-    uOpacity: { value: 0.82 },
+    uOpacity: { value: 0.88 },
   }
 
   const streakMat = new THREE.ShaderMaterial({
@@ -833,8 +833,10 @@ export function createRain(water) {
         vec2 dir = normalize(vView.xy);
         vec2 side = vec2(-dir.y, dir.x);
 
-        float width = 0.0024;
-        float len = aLength;
+        // 前景近处雨滴稍宽更有体积感，远处雨滴稍细，层次分明
+        float dist = -headView.z;
+        float width = mix(0.0042, 0.0026, clamp((dist - 1.8) / 1.3, 0.0, 1.0));
+        float len = aLength * mix(1.16, 0.96, clamp((dist - 1.8) / 1.3, 0.0, 1.0));
 
         // Quad 顶点：横向沿 side 展宽，纵向沿 -dir 朝后拖尾
         vec2 offset = side * ((uv.x - 0.5) * width) - dir * (uv.y * len);
@@ -849,15 +851,17 @@ export function createRain(water) {
 
       void main() {
         float xDist = abs(vUv.x - 0.5) * 2.0;
-        float core = pow(1.0 - smoothstep(0.0, 1.0, xDist), 1.6);
-        float head = smoothstep(0.0, 0.05, vUv.y);
-        float tail = pow(1.0 - vUv.y, 1.35);
-        float alpha = core * head * tail * uOpacity;
-        if (alpha < 0.012) discard;
+        float core = pow(1.0 - smoothstep(0.0, 1.0, xDist), 1.35);
+        float head = smoothstep(0.0, 0.04, vUv.y);
+        float tail = pow(1.0 - vUv.y, 1.25);
+        float alpha = clamp(core * head * tail * (uOpacity * 1.15), 0.0, 0.95);
+        if (alpha < 0.015) discard;
 
-        vec3 col = uColor;
-        if (vUv.y < 0.10) {
-          col = mix(col, vec3(1.0, 1.0, 1.0), (1.0 - vUv.y / 0.10) * 0.45);
+        // 亮色水滴高光反射：核心带有高光亮线，即使在鲜亮草皮和湖面上也清晰可见
+        float glint = pow(core, 2.0) * (1.0 - vUv.y * 0.65);
+        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), glint * 0.68);
+        if (vUv.y < 0.12) {
+          col = mix(col, vec3(1.0, 1.0, 1.0), (1.0 - vUv.y / 0.12) * 0.55);
         }
         gl_FragColor = vec4(col, alpha);
       }
@@ -871,6 +875,7 @@ export function createRain(water) {
   const streakMesh = new THREE.Mesh(streakGeo, streakMat)
   streakMesh.name = '雨丝网格'
   streakMesh.frustumCulled = false
+  streakMesh.renderOrder = 6 // 高于云朵(5)与水体(2/3)，确保雨水在云层下方与地表上方清晰展现
   group.add(streakMesh)
 
   // ---- 2. 水面飞溅微波环 (Water Splash Rings) ----
@@ -944,6 +949,7 @@ export function createRain(water) {
   const waterSplashMesh = new THREE.Mesh(waterSplashGeo, waterSplashMat)
   waterSplashMesh.name = '水面飞溅环'
   waterSplashMesh.frustumCulled = false
+  waterSplashMesh.renderOrder = 4
   group.add(waterSplashMesh)
 
   // ---- 3. 地面碰撞微型水花与反弹粒子 (Ground Impact Splashes) ----
@@ -1017,6 +1023,7 @@ export function createRain(water) {
   const groundSplashMesh = new THREE.Mesh(groundSplashGeo, groundSplashMat)
   groundSplashMesh.name = '地面碰撞水花'
   groundSplashMesh.frustumCulled = false
+  groundSplashMesh.renderOrder = 4
   group.add(groundSplashMesh)
 
   // 飞溅分配指针
@@ -1073,17 +1080,17 @@ export function createRain(water) {
           lastRippleAt = now
         }
 
-        // 重新出生：严格限制在【云层正下方】Y: 0.70 ~ 0.735，绝不在缸顶！
-        dropY[i] = 0.70 + rand() * 0.035
-        dropX[i] = (rand() - 0.5) * 1.50
-        dropZ[i] = (rand() - 0.5) * 0.94
+        // 重新出生：严格限制在【云层正下方】Y: 0.72 ~ 0.76，与云底雨幡衔接
+        dropY[i] = 0.72 + rand() * 0.04
+        dropX[i] = (rand() - 0.5) * 1.64
+        dropZ[i] = (rand() - 0.5) * 1.08
         const imp = getImpact(dropX[i], dropZ[i])
         dropImpactY[i] = imp.y
         dropIsWater[i] = imp.isWater ? 1 : 0
       }
 
       // X/Z 边界回卷
-      if (dropX[i] > 0.78) dropX[i] = -0.78
+      if (dropX[i] > 0.83) dropX[i] = -0.83
 
       // 同步位置缓存
       centers[i * 3] = dropX[i]
