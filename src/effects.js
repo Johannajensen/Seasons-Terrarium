@@ -743,8 +743,8 @@ export function createRain(water) {
   const group = new THREE.Group()
   group.name = '降雨与地表水面飞溅系统'
 
-  // ---- 1. 雨丝系统 (Directional Rain Streaks Instanced Billboard Ribbons) ----
-  const N = 1450
+  // ---- 1. 毛毛雨丝系统 (Fine Misty Drizzle Ribbons - 烟雨蒙蒙 / 毛毛细雨) ----
+  const N = 1800
   const rand = rng(42)
 
   const dropX = new Float32Array(N)
@@ -778,8 +778,8 @@ export function createRain(water) {
   for (let i = 0; i < N; i++) {
     dropX[i] = (rand() - 0.5) * 1.64
     dropZ[i] = (rand() - 0.5) * 1.08
-    dropSpeeds[i] = 2.8 + rand() * 1.4 // 高速自然雨速 2.8 ~ 4.2 m/s
-    dropLengths[i] = 0.052 + rand() * 0.035 // 细长雨丝长度 5.2 ~ 8.7 cm
+    dropSpeeds[i] = 0.95 + rand() * 0.55 // 毛毛细雨：轻柔飘落 0.95 ~ 1.50 m/s，随风轻拂
+    dropLengths[i] = 0.018 + rand() * 0.015 // 纤细雨丝长度 1.8 ~ 3.3 cm
     const imp = getImpact(dropX[i], dropZ[i])
     dropImpactY[i] = imp.y
     dropIsWater[i] = imp.isWater ? 1 : 0
@@ -807,12 +807,12 @@ export function createRain(water) {
 
   const rainUniforms = {
     uWind: { value: 0.12 },
-    uColor: { value: new THREE.Color('#D8EEFC') },
-    uOpacity: { value: 0.88 },
+    uColor: { value: new THREE.Color('#D8ECFC') },
+    uOpacity: { value: 0.68 }, // 柔和烟雨蒙蒙细丝
   }
 
   const streakMat = new THREE.ShaderMaterial({
-    name: '环境 · 丝状雨线材质',
+    name: '环境 · 毛毛雨丝材质',
     uniforms: rainUniforms,
     vertexShader: /* glsl */`
       attribute vec3 aCenter;
@@ -826,17 +826,17 @@ export function createRain(water) {
         vec4 headWorld = modelMatrix * vec4(aCenter, 1.0);
         vec4 headView = viewMatrix * headWorld;
 
-        float slantX = 0.16 + uWind * 0.38;
+        float slantX = 0.08 + uWind * 0.22;
         vec3 vWorld = vec3(slantX, -aSpeed, 0.0);
         vec3 vView = mat3(viewMatrix) * vWorld;
 
         vec2 dir = normalize(vView.xy);
         vec2 side = vec2(-dir.y, dir.x);
 
-        // 前景近处雨滴稍宽更有体积感，远处雨滴稍细，层次分明
+        // 毛毛细雨丝：轻柔纤细微针，远近自适应宽度确保光栅化清晰且丝滑
         float dist = -headView.z;
-        float width = mix(0.0042, 0.0026, clamp((dist - 1.8) / 1.3, 0.0, 1.0));
-        float len = aLength * mix(1.16, 0.96, clamp((dist - 1.8) / 1.3, 0.0, 1.0));
+        float width = mix(0.0024, 0.0016, clamp((dist - 1.6) / 1.5, 0.0, 1.0));
+        float len = aLength * mix(1.10, 0.95, clamp((dist - 1.6) / 1.5, 0.0, 1.0));
 
         // Quad 顶点：横向沿 side 展宽，纵向沿 -dir 朝后拖尾
         vec2 offset = side * ((uv.x - 0.5) * width) - dir * (uv.y * len);
@@ -851,18 +851,14 @@ export function createRain(water) {
 
       void main() {
         float xDist = abs(vUv.x - 0.5) * 2.0;
-        float core = pow(1.0 - smoothstep(0.0, 1.0, xDist), 1.35);
-        float head = smoothstep(0.0, 0.04, vUv.y);
-        float tail = pow(1.0 - vUv.y, 1.25);
-        float alpha = clamp(core * head * tail * (uOpacity * 1.15), 0.0, 0.95);
-        if (alpha < 0.015) discard;
+        float core = pow(max(0.0, 1.0 - xDist * xDist), 1.3);
+        float head = smoothstep(0.0, 0.06, vUv.y);
+        float tail = pow(1.0 - vUv.y, 1.4);
+        float alpha = core * head * tail * uOpacity;
+        if (alpha < 0.010) discard;
 
-        // 亮色水滴高光反射：核心带有高光亮线，即使在鲜亮草皮和湖面上也清晰可见
-        float glint = pow(core, 2.0) * (1.0 - vUv.y * 0.65);
-        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), glint * 0.68);
-        if (vUv.y < 0.12) {
-          col = mix(col, vec3(1.0, 1.0, 1.0), (1.0 - vUv.y / 0.12) * 0.55);
-        }
+        // 柔和微白晶莹水光
+        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), 0.35 + core * 0.55);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -875,7 +871,7 @@ export function createRain(water) {
   const streakMesh = new THREE.Mesh(streakGeo, streakMat)
   streakMesh.name = '雨丝网格'
   streakMesh.frustumCulled = false
-  streakMesh.renderOrder = 6 // 高于云朵(5)与水体(2/3)，确保雨水在云层下方与地表上方清晰展现
+  streakMesh.renderOrder = 8 // 高于云朵(5)与水体(2/3)，确保雨水在云层下方与地表上方清晰展现
   group.add(streakMesh)
 
   // ---- 2. 水面飞溅微波环 (Water Splash Rings) ----
@@ -1038,7 +1034,7 @@ export function createRain(water) {
       waterSplashCenters[idx * 3 + 1] = y
       waterSplashCenters[idx * 3 + 2] = z
       waterSplashProgress[idx] = 0.0
-      waterSplashRadius[idx] = 0.022 + rand() * 0.012
+      waterSplashRadius[idx] = 0.012 + rand() * 0.008 // 毛毛雨：微型轻柔涟漪环
       waterSplashCursor = (waterSplashCursor + 1) % MAX_WATER_SPLASHES
     } else {
       const idx = groundSplashCursor
@@ -1046,7 +1042,7 @@ export function createRain(water) {
       groundSplashCenters[idx * 3 + 1] = y
       groundSplashCenters[idx * 3 + 2] = z
       groundSplashProgress[idx] = 0.0
-      groundSplashRadius[idx] = 0.015 + rand() * 0.010
+      groundSplashRadius[idx] = 0.009 + rand() * 0.006 // 微弱地表溅润
       groundSplashCursor = (groundSplashCursor + 1) % MAX_GROUND_SPLASHES
     }
   }
@@ -1059,7 +1055,7 @@ export function createRain(water) {
     if (!group.visible) return
     const step = Math.min(0.05, dt)
     rainUniforms.uWind.value = wind
-    const slantX = (0.16 + wind * 0.38) * step
+    const slantX = (0.08 + wind * 0.22) * step
     const now = performance.now()
 
     // 1. 更新雨丝下落并进行地面/水面碰撞
@@ -1072,10 +1068,10 @@ export function createRain(water) {
         // 触发碰撞水花
         triggerSplash(dropX[i], dropImpactY[i], dropZ[i], dropIsWater[i] === 1)
 
-        // 落在水面上时定期激发物理涟漪
-        if (dropIsWater[i] === 1 && now - lastRippleAt > 85 && (i % 6 === 0)) {
+        // 落在水面上时定期激发微风细雨涟漪
+        if (dropIsWater[i] === 1 && now - lastRippleAt > 95 && (i % 8 === 0)) {
           if (water && typeof water.addRipple === 'function') {
-            water.addRipple(dropX[i], dropZ[i], 0.45)
+            water.addRipple(dropX[i], dropZ[i], 0.22)
           }
           lastRippleAt = now
         }
