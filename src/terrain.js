@@ -16,33 +16,34 @@ export const LAKE_FRONT_HALF = Math.sqrt(
   Math.max(0, 1 - ((LAKE.front - LAKE.z) / LAKE.rz) ** 2),
 ) * LAKE.rx // 湖前缘切口半宽 ≈ 0.22m
 
-// 群峰架构（严格对齐目标参考图 media_1795059544712_5714ac76.jpg 图一设计稿）：
-// 绝非平滑同心圆土堆，而是多峰错落、带锋锐刃脊(Arêtes)、金字塔奇峰、方块状层理断崖与深切峡谷的雄伟花岗岩山系！
+// 群峰架构（严格对齐目标参考图 media_1795059544712_5714ac76.jpg Weatherglass 原型图）：
+// 拥有 4 大清晰地质山体：左侧多层台阶断崖山、中央金字塔奇峰、中央开阔高山草甸山谷、右侧多尖角主峰群与右翼低缓肩山
 export const PEAKS = [
-  // 1. 左侧大断崖巍峨主峰群 (Image 1: 宏伟壮丽的多尖角峰，花岗岩断崖绝壁)
-  { x: -0.42, z: -0.32, h: 0.58, rx: 0.36, rz: 0.30, steepness: 1.25, ridgeOffset: 0.52, ridgeArms: 3, seed: 3.1 },
-  // 左峰西北卫峰冠
-  { x: -0.52, z: -0.36, h: 0.52, rx: 0.22, rz: 0.20, steepness: 1.35, ridgeOffset: 1.20, ridgeArms: 3, seed: 7.4 },
-  // 左峰北侧背脊
-  { x: -0.38, z: -0.42, h: 0.51, rx: 0.22, rz: 0.20, steepness: 1.30, ridgeOffset: 0.10, ridgeArms: 3, seed: 8.6 },
-  // 左峰东南断崖肩 (瀑布西侧壁顶)
-  { x: -0.30, z: -0.24, h: 0.46, rx: 0.22, rz: 0.20, steepness: 1.30, ridgeOffset: 0.80, ridgeArms: 3, seed: 9.8 },
-  // 左后方雄浑背景山体 (加固左侧背景纵深石壁)
-  { x: -0.66, z: -0.32, h: 0.45, rx: 0.26, rz: 0.24, steepness: 1.25, ridgeOffset: 0.60, ridgeArms: 3, seed: 33.4 },
+  // 1. 左侧大断崖巍峨山体 (原型图：宽阔宏伟的水平岩层断崖山体)
+  { x: -0.45, z: -0.34, h: 0.52, rx: 0.32, rz: 0.28, steepness: 1.15, ridgeOffset: 0.52, ridgeArms: 3, seed: 3.1 },
+  // 左峰西北卫峰冠 (形成开阔多峰山冠，杜绝尖顶圆锥)
+  { x: -0.56, z: -0.36, h: 0.48, rx: 0.20, rz: 0.18, steepness: 1.25, ridgeOffset: 1.10, ridgeArms: 3, seed: 7.4 },
+  // 左峰东北向侧脊 (连接瀑布左壁)
+  { x: -0.36, z: -0.40, h: 0.46, rx: 0.20, rz: 0.18, steepness: 1.25, ridgeOffset: 0.20, ridgeArms: 3, seed: 8.6 },
+  // 左后方雄浑背景山体
+  { x: -0.68, z: -0.32, h: 0.42, rx: 0.24, rz: 0.22, steepness: 1.20, ridgeOffset: 0.60, ridgeArms: 3, seed: 33.4 },
 
-  // 2. 中央中景金字塔奇峰 (Image 1: 瀑布正后方拔地而起的石笋尖峰，直插天际，阶梯塔形)
-  { x: -0.06, z: -0.42, h: 0.50, rx: 0.18, rz: 0.16, steepness: 1.45, ridgeOffset: 0.78, ridgeArms: 4, seed: 14.2 },
+  // 2. 中央中景金字塔奇峰 (原型图：瀑布正后方拔地而起的石笋阶梯尖峰)
+  { x: -0.06, z: -0.42, h: 0.48, rx: 0.16, rz: 0.15, steepness: 1.45, ridgeOffset: 0.78, ridgeArms: 4, seed: 14.2 },
 
-  // 3. 右侧嶙峋花岗岩主峰群 (Image 1: 巍峨多峰岩峰，多道刀锋山脊与向阳断崖)
-  { x:  0.28, z: -0.30, h: 0.55, rx: 0.34, rz: 0.28, steepness: 1.25, ridgeOffset: 0.85, ridgeArms: 3, seed: 18.5 },
-  // 右峰西北侧卫峰 (面向中央山谷垭口，略向右偏移以开辟宽阔明朗的中央绿色垭口山谷)
-  { x:  0.25, z: -0.34, h: 0.48, rx: 0.18, rz: 0.16, steepness: 1.35, ridgeOffset: 1.80, ridgeArms: 3, seed: 21.3 },
-  // 右峰东向侧脊
-  { x:  0.36, z: -0.26, h: 0.48, rx: 0.20, rz: 0.18, steepness: 1.30, ridgeOffset: 0.30, ridgeArms: 3, seed: 23.4 },
-  // 4. 右侧突出卫峰岩角 (Image 1: 向右延伸的高耸岩角)
-  { x:  0.52, z: -0.22, h: 0.40, rx: 0.24, rz: 0.22, steepness: 1.35, ridgeOffset: 0.40, ridgeArms: 3, seed: 25.1 },
-  // 5. 右侧低缓余脉脊 (平缓融入边缘)
-  { x:  0.68, z: -0.24, h: 0.28, rx: 0.22, rz: 0.20, steepness: 1.25, ridgeOffset: 0.00, ridgeArms: 2, seed: 28.7 },
+  // 3. 右侧多尖角主峰群 (原型图最高主峰：多道刀削尖锐石角组成的峥嵘峰冠)
+  { x:  0.32, z: -0.32, h: 0.56, rx: 0.28, rz: 0.26, steepness: 1.20, ridgeOffset: 0.85, ridgeArms: 4, seed: 18.5 },
+  // 右峰西北卫角 (面向中央草甸山谷)
+  { x:  0.26, z: -0.36, h: 0.50, rx: 0.16, rz: 0.15, steepness: 1.35, ridgeOffset: 1.80, ridgeArms: 3, seed: 21.3 },
+  // 右峰东北卫角
+  { x:  0.38, z: -0.34, h: 0.49, rx: 0.16, rz: 0.15, steepness: 1.30, ridgeOffset: 0.30, ridgeArms: 3, seed: 23.4 },
+  // 右峰向阳前侧角
+  { x:  0.34, z: -0.25, h: 0.46, rx: 0.16, rz: 0.15, steepness: 1.30, ridgeOffset: 0.80, ridgeArms: 3, seed: 24.2 },
+
+  // 4. 右侧延伸肩部山体 (原型图右侧低矮余脉山体，与主峰隔着一条绿草鞍部)
+  { x:  0.58, z: -0.26, h: 0.44, rx: 0.22, rz: 0.20, steepness: 1.25, ridgeOffset: 0.40, ridgeArms: 3, seed: 25.1 },
+  // 5. 右侧边缘低缓余脉脊
+  { x:  0.70, z: -0.24, h: 0.28, rx: 0.20, rz: 0.18, steepness: 1.20, ridgeOffset: 0.00, ridgeArms: 2, seed: 28.7 },
 ]
 
 // 蜿蜒河流：从峡谷跌水潭绕过中央草甸、穿过小木桥，平缓注入右侧湖泊
@@ -165,80 +166,137 @@ function peakElevation(x, z, p) {
   return Math.max(0.0, elev)
 }
 
+// 八边形 / 多面体低多边形度量（形成平直刻面与直角/钝角岩壁断崖，杜绝同心圆泥土包）
+function octMetric(dx, dz, rx, rz) {
+  const u = Math.abs(dx / rx)
+  const v = Math.abs(dz / rz)
+  return Math.max(u, v, (u + v) * 0.72)
+}
+
+// 4级宏伟地质砌体岩阶 (4-Tier Architectural Masonry Strata)
+function applyStrata(elev, stepH = 0.082, shelfRatio = 0.64) {
+  if (elev <= 0.015) return elev
+  const tierIdx = Math.floor(elev / stepH)
+  const frac = (elev % stepH) / stepH
+  if (frac < shelfRatio) {
+    // 平坦石阶台面 (Tread): 保持极小微坡 (0.004m)，供草甸与松树扎根
+    return tierIdx * stepH + frac * 0.004
+  } else {
+    // 垂直断崖石壁 (Riser): 陡峭拔升至上一级台地
+    const t = (frac - shelfRatio) / (1.0 - shelfRatio)
+    const smoothT = t * t * (3.0 - 2.0 * t)
+    return tierIdx * stepH + shelfRatio * 0.004 + smoothT * (stepH - shelfRatio * 0.004)
+  }
+}
+
 export function heightAt(x, z) {
-  // 基础群峰高度场（严格对齐目标参考图 media_1794981811561_8c329bb3.jpg）
-  let peak = 0
-  let peakWeight = 0
-  for (let i = 0; i < PEAKS.length; i++) {
-    const p = PEAKS[i]
-    const cand = peakElevation(x, z, p)
-    if (cand > 0) {
-      const diff = Math.abs(peak - cand)
-      const k = 0.07
-      if (diff < k) {
-        const blendH = Math.max(k - diff, 0) / k
-        peak = Math.max(peak, cand) + blendH * blendH * k * 0.25
-      } else {
-        peak = Math.max(peak, cand)
-      }
-      const radDist = Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz)
-      peakWeight = Math.max(peakWeight, Math.max(0, 1.0 - radDist))
+  let h = GROUND
+
+  // 1. 左侧大断崖台阶山体 (Left Massif: x: -0.78 ~ -0.18, z: -0.55 ~ -0.16)
+  // 宽阔、厚重的多层方块石阶断崖大山（原型图左侧标志性阶梯断崖）
+  const leftDx = x - (-0.46)
+  const leftDz = z - (-0.35)
+  const leftDist = octMetric(leftDx, leftDz, 0.30, 0.20)
+  if (leftDist < 1.0) {
+    const baseW = Math.max(0, 1.0 - leftDist)
+    // 山脊走向贯穿 x: -0.58 至 -0.36
+    const ridgeX = THREE.MathUtils.clamp((x - (-0.46)) / 0.16, -1, 1)
+    const ridgeProfile = 1.0 - ridgeX * ridgeX * 0.28
+    let leftElev = 0.35 * Math.pow(baseW, 1.1) * ridgeProfile
+
+    // 峰冠齿状峥嵘尖角 (Pinnacles)
+    const p1 = 0.045 * Math.max(0, 1.0 - Math.hypot((x - (-0.56)) / 0.08, (z - (-0.36)) / 0.08) * 2.2)
+    const p2 = 0.055 * Math.max(0, 1.0 - Math.hypot((x - (-0.46)) / 0.08, (z - (-0.34)) / 0.08) * 2.2)
+    const p3 = 0.040 * Math.max(0, 1.0 - Math.hypot((x - (-0.36)) / 0.07, (z - (-0.33)) / 0.07) * 2.2)
+    leftElev += p1 + p2 + p3
+
+    // 4级宏伟砌体岩阶
+    const stepped = applyStrata(leftElev, 0.082, 0.65)
+    leftElev = THREE.MathUtils.lerp(leftElev, stepped, 0.88)
+    h = Math.max(h, GROUND + leftElev)
+  }
+
+  // 2. 中央中景金字塔阶梯奇峰 (Center Butte: x = -0.06, z = -0.45)
+  // 原型图核心特征：瀑布正后方耸立的 4 级塔形阶梯石柱奇峰
+  const butteDist = octMetric(x - (-0.06), z - (-0.45), 0.15, 0.13)
+  if (butteDist < 1.0) {
+    const bW = Math.max(0, 1.0 - butteDist)
+    let bElev = 0.32 * Math.pow(bW, 1.15)
+    const stepped = applyStrata(bElev, 0.072, 0.62)
+    bElev = THREE.MathUtils.lerp(bElev, stepped, 0.90)
+    h = Math.max(h, GROUND + bElev)
+  }
+
+  // 3. 右侧多尖角主峰 (Right Hero Mountain: x: 0.20 ~ 0.52, z: -0.52 ~ -0.18)
+  // 原型图最高主峰：多道刀削尖锐石角组成的峥嵘峰冠与多层平缓向阳绿台
+  const rightDx = x - 0.34
+  const rightDz = z - (-0.34)
+  const rightDist = octMetric(rightDx, rightDz, 0.24, 0.19)
+  if (rightDist < 1.0) {
+    const baseW = Math.max(0, 1.0 - rightDist)
+    let rightElev = 0.40 * Math.pow(baseW, 1.08)
+
+    // 4 重刀削角峰石角 (Multi-Horn Summit Spire Crown)
+    const hMain = 0.065 * Math.max(0, 1.0 - Math.hypot((x - 0.34) / 0.07, (z - (-0.35)) / 0.07) * 2.2)
+    const hWest = 0.045 * Math.max(0, 1.0 - Math.hypot((x - 0.28) / 0.06, (z - (-0.36)) / 0.06) * 2.2)
+    const hEast = 0.040 * Math.max(0, 1.0 - Math.hypot((x - 0.39) / 0.06, (z - (-0.32)) / 0.06) * 2.2)
+    const hFront= 0.035 * Math.max(0, 1.0 - Math.hypot((x - 0.32) / 0.06, (z - (-0.27)) / 0.06) * 2.2)
+    rightElev += hMain + hWest + hEast + hFront
+
+    // 4级砌体岩阶
+    const stepped = applyStrata(rightElev, 0.084, 0.62)
+    rightElev = THREE.MathUtils.lerp(rightElev, stepped, 0.85)
+    h = Math.max(h, GROUND + rightElev)
+  }
+
+  // 4. 右侧延伸肩部山体 (Right Shoulder: x: 0.50 ~ 0.78, z: -0.42 ~ -0.18)
+  // 原型图右侧低缓余脉山体，与主峰隔着一条绿草鞍部
+  const shDist = octMetric(x - 0.62, z - (-0.28), 0.19, 0.16)
+  if (shDist < 1.0) {
+    const shW = Math.max(0, 1.0 - shDist)
+    let shElev = 0.23 * Math.pow(shW, 1.15)
+    const stepped = applyStrata(shElev, 0.075, 0.60)
+    shElev = THREE.MathUtils.lerp(shElev, stepped, 0.75)
+    h = Math.max(h, GROUND + shElev)
+  }
+
+  // 5. 中央高山翠绿草甸山谷 (Central Green Saddle Pass: x in [0.01, 0.22], z in [-0.44, -0.08])
+  // 原型图核心视觉特征：宽阔明朗、深陷于双峰之间的翠绿草甸斜坡，两株高山挺拔冷杉挺立其中
+  if (x >= 0.01 && x <= 0.22 && z >= -0.44 && z <= -0.08) {
+    const uX = (x - 0.11) / 0.09
+    const vZ = (z - (-0.44)) / 0.36
+    const valleyShape = Math.max(0, 1.0 - uX * uX)
+    if (valleyShape > 0) {
+      // 沿 z 轴从后山 (0.265m) 舒展倾斜延伸至前缘草甸 (0.172m)
+      const floorY = THREE.MathUtils.lerp(0.265, 0.172, vZ) + (uX * uX) * 0.022
+      h = Math.max(h, floorY)
     }
   }
 
-  let h = GROUND + peak
-
-  // 地表自然微起伏（草甸微丘）
-  h += (fbm(noise, x * 4.2 + 2, z * 4.2 + 5, 4, 3) - 0.5) * 0.020
-  h += (fbm(noise, x * 12 + 6, z * 12 + 1, 4, 2) - 0.5) * 0.008
-
-  // 1. 瀑布峡谷 4 级方块状石阶断崖 (Stepped Waterfall Canyon Masonry Shelves - 严格对齐 Image 1 经典石阶)
-  // 瀑布跌水两侧（尤其是右侧石壁）呈现 4 级轮廓清晰的矩形岩石台地
+  // 6. 瀑布峡谷 4 级方块状石阶断崖 (Stepped Waterfall Canyon Masonry Shelves)
   if (z >= -0.38 && z <= -0.14) {
     const canyonDistX = Math.abs(x - (-0.065))
-    if (canyonDistX < 0.16) {
+    if (canyonDistX < 0.15) {
       const zProg = THREE.MathUtils.clamp((z - (-0.38)) / 0.24, 0, 1)
       const streamFloor = THREE.MathUtils.lerp(0.365, 0.212, zProg)
       if (canyonDistX < 0.026) {
-        // 瀑布跌水中心深槽
         const slotT = canyonDistX / 0.026
         const slotY = streamFloor - 0.012 + slotT * slotT * 0.022
         h = THREE.MathUtils.lerp(h, Math.min(h, slotY), 0.88)
       } else {
-        // 峡谷两侧台阶断崖 (4 级宽厚方块石阶，自水槽向两侧逐级拔高)
         const stepOffset = canyonDistX - 0.026
         const stepWidth = 0.028
         const tierIdx = Math.min(4, Math.floor(stepOffset / stepWidth))
-        const tierShelfY = streamFloor + tierIdx * 0.045 + 0.022
-        const wallStrength = (1.0 - THREE.MathUtils.smoothstep(canyonDistX, 0.026, 0.16)) * 0.95
-        h = THREE.MathUtils.lerp(h, tierShelfY, wallStrength * 0.82)
+        const tierShelfY = streamFloor + tierIdx * 0.042 + 0.018
+        const wallStrength = (1.0 - THREE.MathUtils.smoothstep(canyonDistX, 0.026, 0.15)) * 0.95
+        h = THREE.MathUtils.lerp(h, tierShelfY, wallStrength * 0.85)
       }
     }
   }
 
-  // 2. 中央金字塔奇峰阶梯台地 (Center Pyramidal Butte Tiers - Image 1 瀑布后方奇峰)
-  const butteD = Math.hypot((x - (-0.06)) / 0.16, (z - (-0.42)) / 0.14)
-  if (butteD < 1.0 && h > 0.26) {
-    const tierH = 0.048
-    const tierIdx = Math.floor((h - 0.26) / tierH)
-    const tierFrac = ((h - 0.26) % tierH) / tierH
-    if (tierFrac < 0.60) {
-      const snappedH = 0.26 + tierIdx * tierH + tierFrac * 0.010
-      h = THREE.MathUtils.lerp(h, snappedH, (1.0 - butteD) * 0.68)
-    }
-  }
-
-  // 3. 中央绿色鞍部山谷 (Central Green Saddle Pass - Image 1 核心特征：深陷平缓的绿草垭口)
-  // 位于瀑布与右侧主峰之间，形成平缓通透的 U 型山谷，草甸自前景直接穿行而上
-  if (x >= 0.02 && x <= 0.18 && z >= -0.38 && z <= -0.14) {
-    const passDistX = (x - 0.10) / 0.08
-    const passDistZ = (z - (-0.26)) / 0.12
-    const passWeight = Math.max(0, 1.0 - Math.hypot(passDistX, passDistZ))
-    if (passWeight > 0) {
-      const targetPassY = 0.215 + (z - (-0.38)) * 0.16 + (passDistX * passDistX) * 0.035
-      h = THREE.MathUtils.lerp(h, Math.min(h, targetPassY), passWeight * 0.78)
-    }
-  }
+  // 地表自然微起伏（草甸微丘）
+  h += (fbm(noise, x * 4.2 + 2, z * 4.2 + 5, 4, 3) - 0.5) * 0.012
+  h += (fbm(noise, x * 12 + 6, z * 12 + 1, 4, 2) - 0.5) * 0.005
 
   // 峡谷跌水岩槽与瀑布跌水壁凹槽 (嵌入式山体石槽)
   const fallInfo = nearestOnGuide(FALL_GUIDE, x, z)
@@ -375,40 +433,48 @@ function colorAt(x, z, h, slope, season, out) {
 
     const lush = THREE.MathUtils.smoothstep(fbm(noise, x * 10, z * 10, 3, 2), 0.35, 0.75)
     out.lerp(lushCol, lush * 0.50)
-    const moss = THREE.MathUtils.smoothstep(h, 0.16, 0.22) * (1 - THREE.MathUtils.smoothstep(slope, 0.3, 0.8))
+    const moss = THREE.MathUtils.smoothstep(h, 0.16, 0.28) * (1 - THREE.MathUtils.smoothstep(slope, 0.4, 1.2))
     out.lerp(mossCol, moss * 0.40)
     // 微斑块草甸高频质感：丰富草坪深浅交错自然层次
     const microPatch = (fbm(noise, x * 24 + 3, z * 24 + 7, 3, 2) - 0.5) * 0.22
     out.lerp(lushCol, Math.max(0, microPatch))
 
-    // 山体与峭壁露岩判定（严格对齐目标参考图 media_1795059544712_5714ac76.jpg）：
-    // 雄伟花岗岩主峰高耸陡峭，中央鞍部则保留开阔的绿色草坪山谷穿行
-    const inCanyonWall = Math.abs(x - (-0.065)) < 0.16 && z >= -0.38 && z <= -0.14 && h > 0.19
-    const mountainBody = THREE.MathUtils.smoothstep(h, 0.20, 0.29) * THREE.MathUtils.smoothstep(-z, -0.05, 0.12)
-    const slopeRock = THREE.MathUtils.smoothstep(slope, 0.30, 0.72)
-    const highSummit = THREE.MathUtils.smoothstep(h, 0.28, 0.44)
-    let baseRockExposure = inCanyonWall ? 1.0 : Math.min(1.0, Math.max(mountainBody * 0.94, slopeRock * 0.90) + highSummit * 0.35)
+    // 真实高山地质出露判定（严格对齐 Weatherglass 原型图）：
+    // 1. 陡峭垂直断崖石壁 (slope > 0.85) 露出坚硬花岗岩基岩
+    // 2. 平缓石阶台面与高山草甸 (slope < 0.75) 保持郁郁葱葱的高山草甸与苔藓
+    // 3. 极高角峰尖冠 (h > 0.46 且 z < -0.22) 露出峥嵘岩石尖角
+    // 4. 瀑布峡谷石壁核心区 (inCanyonWall) 露出纯粹风化石质
+    const inCanyonWall = Math.abs(x - (-0.065)) < 0.12 && z >= -0.38 && z <= -0.14 && h > 0.19
+    const slopeRock = THREE.MathUtils.smoothstep(slope, 0.85, 1.85)
+    const highSummit = THREE.MathUtils.smoothstep(h, 0.46, 0.56) * THREE.MathUtils.smoothstep(slope, 0.35, 1.10)
+    let baseRockExposure = inCanyonWall ? 1.0 : Math.min(1.0, slopeRock * 0.95 + highSummit * 0.85)
 
-    // Image 1 核心特征：中央绿色鞍部山谷 (x ∈ [0.03, 0.22], z ∈ [-0.40, -0.08]) 强制保留郁郁葱葱的草坪绿地！
-    if (x >= 0.03 && x <= 0.22 && z >= -0.40 && z <= -0.08) {
-      const passX = Math.abs(x - 0.12) / 0.09
+    // 中央高山草甸山谷 (x ∈ [0.01, 0.22], z ∈ [-0.44, -0.08]) 100% 保持翠绿草甸
+    if (x >= 0.01 && x <= 0.22 && z >= -0.44 && z <= -0.08) {
+      const passX = Math.abs(x - 0.11) / 0.09
       if (passX < 1.0) {
-        const passGreen = (1.0 - passX * passX) * (1.0 - THREE.MathUtils.smoothstep(slope, 0.45, 0.85))
-        baseRockExposure = Math.max(0.0, baseRockExposure * (1.0 - passGreen * 0.96))
+        const passGreen = (1.0 - passX * passX)
+        baseRockExposure = Math.max(0.0, baseRockExposure * (1.0 - passGreen * 0.98))
       }
+    }
+
+    // 右侧高山鞍部与右翼肩山 (x ∈ [0.44, 0.76], z ∈ [-0.42, -0.16]) 保持高草被率
+    if (x >= 0.44 && x <= 0.76 && z >= -0.42 && z <= -0.16) {
+      const shoulderGreen = (1.0 - THREE.MathUtils.smoothstep(h, 0.36, 0.44)) * (1.0 - THREE.MathUtils.smoothstep(slope, 0.75, 1.60))
+      baseRockExposure = Math.max(0.0, baseRockExposure * (1.0 - shoulderGreen * 0.85))
     }
 
     if (baseRockExposure > 0.04) {
       const rockNoise = fbm(noise, x * 10.0 + 8.0, z * 10.0 + 3.0, 3, 2)
       const macroNoise = fbm(noise, x * 3.5 + 1.2, z * 3.5 + 4.1, 2, 2)
 
-      // 贴合图一：向阳花岗岩面暖灰，背阴冷深灰，山脊高光，杜绝泥土横向条纹
+      // 贴合原型图：向阳花岗岩面暖灰，背阴冷深灰，山脊高光，杜绝泥土横向条纹
       const sunFacing = THREE.MathUtils.smoothstep(h, 0.22, 0.50) * 0.45 + rockNoise * 0.30
-      const ridgeHigh = THREE.MathUtils.smoothstep(slope, 0.48, 1.05) * 0.40
+      const ridgeHigh = THREE.MathUtils.smoothstep(slope, 0.80, 2.20) * 0.40
 
       const rockColor = tmpA.copy(PALETTE.rockDark)
-        .lerp(PALETTE.rock, 0.45 + macroNoise * 0.25)
-        .lerp(PALETTE.rockSun, sunFacing * 0.75)
+        .lerp(PALETTE.rock, 0.48 + macroNoise * 0.22)
+        .lerp(PALETTE.rockSun, sunFacing * 0.72)
         .lerp(PALETTE.rockHighlight, ridgeHigh)
 
       // 瀑布跌水石阶呈现暖风化石质
@@ -423,15 +489,13 @@ function colorAt(x, z, h, slope, season, out) {
     }
 
     // 山体局部高山斑驳苔藓与石窝碎草 (Alpine Moss Patches)
-    // 贴合参考图：仅在低缓山坡鞍部、岩阶凹处 (h < 0.38 且 slope < 0.48) 自然浸润高山草绿
-    if (h > 0.19 && h < 0.38 && slope < 0.50 && !inCanyonWall) {
+    if (h > 0.19 && h < 0.45 && slope < 0.85 && !inCanyonWall) {
       const patchNoise = fbm(noise, x * 15.0 + 4.2, z * 15.0 + 7.8, 3, 2)
-      if (patchNoise > 0.42) {
-        const patchStrength = THREE.MathUtils.smoothstep(patchNoise, 0.42, 0.70)
-          * (1.0 - THREE.MathUtils.smoothstep(slope, 0.18, 0.50))
-          * (1.0 - THREE.MathUtils.smoothstep(h, 0.22, 0.38))
-        const alpineMoss = tmpA.copy(mossCol).lerp(lushCol, 0.35)
-        out.lerp(alpineMoss, patchStrength * 0.65)
+      if (patchNoise > 0.38) {
+        const patchStrength = THREE.MathUtils.smoothstep(patchNoise, 0.38, 0.68)
+          * (1.0 - THREE.MathUtils.smoothstep(slope, 0.35, 0.85))
+        const alpineMoss = tmpA.copy(mossCol).lerp(lushCol, 0.45)
+        out.lerp(alpineMoss, patchStrength * 0.75)
       }
     }
 
@@ -573,11 +637,11 @@ export function createLandscape(mats) {
       vec3 fdy = dFdy(vViewPosition);
       vec3 faceNormal = normalize(cross(fdx, fdy));
 
-      float isRock = smoothstep(0.19, 0.26, vTerrainWorld.y) * smoothstep(0.18, 0.42, 1.0 - normal.y);
-      if (vTerrainWorld.y > 0.29) isRock = max(isRock, smoothstep(0.29, 0.40, vTerrainWorld.y));
-      if (abs(vTerrainWorld.x - (-0.065)) < 0.16 && vTerrainWorld.z < -0.14) isRock = 1.0;
-      // 中央绿色鞍部山谷保持草坪柔和法线
-      if (vTerrainWorld.x > 0.03 && vTerrainWorld.x < 0.21 && vTerrainWorld.z > -0.40 && vTerrainWorld.z < -0.08) isRock *= 0.10;
+      float isRock = smoothstep(0.19, 0.26, vTerrainWorld.y) * smoothstep(0.35, 0.72, 1.0 - normal.y);
+      if (vTerrainWorld.y > 0.46) isRock = max(isRock, smoothstep(0.46, 0.55, vTerrainWorld.y) * smoothstep(0.20, 0.60, 1.0 - normal.y));
+      if (abs(vTerrainWorld.x - (-0.065)) < 0.12 && vTerrainWorld.z < -0.14 && vTerrainWorld.y > 0.19) isRock = 1.0;
+      // 中央高山翠绿草甸山谷保持草坪柔和法线
+      if (vTerrainWorld.x > 0.01 && vTerrainWorld.x < 0.22 && vTerrainWorld.z > -0.44 && vTerrainWorld.z < -0.08) isRock *= 0.02;
 
       normal = normalize(mix(normal, faceNormal, isRock * 0.98));
 
