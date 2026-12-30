@@ -1,34 +1,32 @@
-// 四季生态箱 · 主场景组装与作品交互
+import {createNight,solarTime} from './night.js'
+import {createCatchment} from './catchment.js'
+// Bottled Skies · 一罐天空 · 主场景组装与作品交互
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { enableToneMapping } from './environment/tonemap.js'
-import { createMaterials, createStudioEnvironment, createBackdrop } from './materials.js'
+import { createMaterials, createStudioEnvironment } from './materials.js'
 import { createLandscape } from './terrain.js'
-import { createCase } from './case.js'
 import { createVegetation } from './vegetation.js'
 import { createCabin } from './cabin.js'
 import { createWater } from './water.js'
 import { createBirds } from './birds.js'
 import { createClouds, createSunFlare, createMist, createRain, createSnow } from './effects.js'
 import { bindParams, excludeFromFraming, framingReport } from './kit/edit3d.js'
-import { metricUV } from './kit/textures.js'
 import { createHUD } from './hud.js'
 import { createToolInteractions } from './interactions.js'
 
-// 严格贴合设计稿图一：微俯视微缩景观视角，湖面舒展清透，完整展示顶框与底部黄铜仪器
-const HOME_POSITION = new THREE.Vector3(0.0, 0.72, 2.52)
-const HOME_TARGET = new THREE.Vector3(0, 0.30, 0)
-const DAY_SUN = new THREE.Color('#FFF4E2')
+const HOME_POSITION = new THREE.Vector3(0.36, 1.075, 2.57)
+const HOME_TARGET = new THREE.Vector3(0, 0.324, 0)
+const DAY_SUN = new THREE.Color('#ffe6bc')
 const EDGE_SUN = new THREE.Color('#FFAD68')
 const DAY_CLOUD = new THREE.Color('#F6F7FA')
 const EDGE_CLOUD = new THREE.Color('#C8A88E')
 
 export function createScene({ asset }) {
-  enableToneMapping({ curve: 'agx' })
+  enableToneMapping({ curve: 'agx', exposure: 1.21 })
   const scene = new THREE.Scene()
-  scene.background = createBackdrop()
-  scene.backgroundIntensity = 1.0
-  scene.fog = new THREE.Fog('#1C1712', 4.5, 11)
+  scene.background = null
+  scene.fog = new THREE.Fog('#1C1712', 3.05, 6.5)
   scene.environment = createStudioEnvironment()
   scene.environmentIntensity = 0.40
 
@@ -37,7 +35,7 @@ export function createScene({ asset }) {
   camera.lookAt(HOME_TARGET)
 
   // 温暖的环境漫射光（适度柔和，保持深邃阴影对比与立体感）
-  const ambientLight = new THREE.AmbientLight('#FFF4E6', 0.42)
+  const ambientLight = new THREE.HemisphereLight('#e3f5ff', '#9f9574', 0.75)
   ambientLight.name = '环境漫射光'
 
   // 主日光源（左上方斜照，投射温暖阳光与高反差投影）
@@ -47,61 +45,83 @@ export function createScene({ asset }) {
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.1, far: 8 })
-  sun.shadow.normalBias = 0.003
+  sun.shadow.radius = 2.4
+  sun.shadow.normalBias = 0.0013
   sun.shadow.bias = -0.0001
   sun.target.position.set(0, 0.28, 0)
 
   // 展陈背侧补光（高亮照亮生态箱后侧山体与地质截面）
-  const backLight = new THREE.DirectionalLight('#F6ECE0', 1.45)
-  backLight.name = '补光 · 后侧展陈'
+  const backLight = new THREE.DirectionalLight('#bfebff', 1.45)
+  backLight.name = '补光 · 后侧'
   backLight.position.set(0.1, 1.8, -2.4)
   backLight.target.position.set(0, 0.25, 0)
 
   // 展陈左侧补光（照亮生态箱左侧地质截面）
   const leftLight = new THREE.DirectionalLight('#EAF0F8', 1.15)
-  leftLight.name = '补光 · 左侧展陈'
+  leftLight.name = '补光 · 左侧'
   leftLight.position.set(-2.4, 1.4, -0.1)
   leftLight.target.position.set(0, 0.25, 0)
 
   // 展陈右侧补光（照亮生态箱右侧地质截面与湖岸）
   const rightLight = new THREE.DirectionalLight('#F4EDE2', 1.15)
-  rightLight.name = '补光 · 右侧展陈'
+  rightLight.name = '补光 · 右侧'
   rightLight.position.set(2.4, 1.4, -0.1)
   rightLight.target.position.set(0, 0.25, 0)
 
   const mats = createMaterials()
   const landscape = createLandscape(mats)
-  const caseParts = createCase(mats)
   const windUniforms = {
+    snow:{value:0}, wet:{value:0},
     time: { value: 0 }, wind: { value: 0.12 }, gust: { value: new THREE.Vector4(0, 0, 0.42, 0) },
   }
   const vegetation = createVegetation(mats, windUniforms)
   const cabin = createCabin(mats)
   cabin.group.scale.setScalar(0.75)
 
-  const water = createWater(mats)
+  const water = createWater(mats, sun)
   const clouds = createClouds(mats)
   const sunFlare = createSunFlare()
   const mist = createMist()
-  const rain = createRain(water)
-  const snow = createSnow(mats)
+  const catchment=createCatchment(landscape,cabin,vegetation,water)
+  const rain=createRain(water,catchment)
+  const snow=createSnow(catchment)
   const birds = createBirds()
+  const nightSky=createNight(cabin)
 
-  const floorGeo = new THREE.PlaneGeometry(14, 14)
-  floorGeo.rotateX(-Math.PI / 2)
-  metricUV(floorGeo, 1.44, { along: 'x' })
-  const floor = new THREE.Mesh(floorGeo, mats.floor)
-  floor.name = '展陈地面'
-  floor.position.y = -0.461
-  floor.receiveShadow = true
-  excludeFromFraming(floor)
+  // A soft footprint under the cutaway, with no visible floor or horizon seam.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.5,2.9),new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false,
+    vertexShader:`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 p;
+      void main(){
+        p=position.xy;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 p;
+      void main(){
+        #include <logdepthbuf_fragment>
+        float dist=length(max(abs(p)-vec2(.802,.522),0.));
+        float shade=.44*exp(-dist*24.)+.31*exp(-dist*6.5);
+        gl_FragColor=vec4(.018,.056,.085,shade);
+      }`
+  }))
+  floor.rotation.x=-Math.PI/2
+  floor.position.y=-.002
+  floor.name='山谷 · 柔影'
+  floor.renderOrder=-5
+  excludeFromFraming(floor,nightSky.sky)
 
   const terrarium = new THREE.Group()
-  terrarium.name = '四季生态箱'
+  terrarium.name = 'Bottled Skies · 一罐天空'
   terrarium.add(
-    caseParts.base, caseParts.frame, caseParts.glass, landscape.group,
+    landscape.group,
     vegetation.group, cabin.group, water.group, clouds.group,
-    birds.group, sunFlare.sprite, mist.group, rain.points, snow.points,
+    nightSky.group, birds.group, sunFlare.sprite, mist.group, rain.points, snow.points,
   )
   scene.add(
     terrarium, floor, camera, ambientLight,
@@ -118,65 +138,98 @@ export function createScene({ asset }) {
   const settings = {
     season: seasonParam || 'spring',
     weather: weatherParam || 'clear',
-    time: 15 + 14 / 60,
+    time: urlParams?.has('time') && Number.isFinite(Number(urlParams.get('time'))) ?
+      ((Number(urlParams.get('time'))%24)+24)%24 : 15 + 14 / 60,
   }
   const climate = { wind: 0.12, cover: 0, gust: 0, weatherLight: 1 }
 
-  function applyDaylight(hour) {
-    const t = THREE.MathUtils.clamp((hour - 6) / 14, 0, 1)
-    const altitude = Math.sin(t * Math.PI)
-    sun.position.set(THREE.MathUtils.lerp(-2.2, 2.2, t), 0.32 + altitude * 2.35, 1.65)
-    sun.color.copy(EDGE_SUN).lerp(DAY_SUN, Math.min(1, altitude * 1.6))
-    sun.intensity = (0.75 + altitude * 2.95) * climate.weatherLight
-    ambientLight.intensity = 0.32 + altitude * 0.18
-    backLight.intensity = (0.85 + altitude * 0.60) * climate.weatherLight
-    leftLight.intensity = (0.70 + altitude * 0.45) * climate.weatherLight
-    rightLight.intensity = (0.70 + altitude * 0.45) * climate.weatherLight
-    scene.environmentIntensity = 0.22 + altitude * 0.20
-    scene.backgroundIntensity = 0.82 + altitude * 0.22
-    scene.fog.color.set('#181714').lerp(new THREE.Color('#2B261E'), altitude * 0.55)
-
-    if (settings.weather === 'rain') {
-      sun.intensity = (0.75 + altitude * 2.95) * 0.32 * climate.weatherLight
-      ambientLight.color.set('#8FA2B8')
-      ambientLight.intensity = 0.24 + altitude * 0.10
-      scene.fog.color.set('#1A2028')
-      sunFlare.update(0)
-    } else if (settings.weather === 'cloudy') {
-      sun.intensity = (0.75 + altitude * 2.95) * 0.62 * climate.weatherLight
-      ambientLight.color.set('#D4E0EE')
-      ambientLight.intensity = 0.35 + altitude * 0.15
-      scene.fog.color.set('#24262A')
-      sunFlare.update(altitude * 0.25)
-    } else if (settings.weather === 'snow') {
-      sun.intensity = (0.75 + altitude * 2.95) * 0.55 * climate.weatherLight
-      ambientLight.color.set('#E2EEFA')
-      ambientLight.intensity = 0.38 + altitude * 0.16
-      scene.fog.color.set('#1C222C')
-      sunFlare.update(altitude * 0.2)
-    } else {
-      ambientLight.color.set('#FFF4E6')
-      mats.cloud.color.copy(EDGE_CLOUD).lerp(DAY_CLOUD, Math.min(1, altitude * 1.8))
-      mats.cloud.emissiveIntensity = 0.12 + altitude * 0.18
-      sunFlare.update(altitude)
-    }
-    mats.windowGlow.emissiveIntensity = 1.15 + (1 - altitude) * 1.65
+  const sky={rain:0,snow:0,cloudy:0,fall:0,wet:0,depth:0}
+  const cool=new THREE.Color('#c6dcff'), dusk=new THREE.Color('#283244')
+  const fogClear=new THREE.Color('#b9dbe1'), fogRain=new THREE.Color('#516b85'), fogSnow=new THREE.Color('#c0d5e7')
+  const skyBlue=new THREE.Color('#dcefff'), overcast=new THREE.Color('#a6c7ec'), frost=new THREE.Color('#ecf6ff')
+  const pale=new THREE.Color('#eeefff')
+  let started=false
+  const blueHour=new THREE.Color('#789deb'), midnight=new THREE.Color('#0b1533')
+  const rose=new THREE.Color('#ff815b'), dawn=new THREE.Color('#ffb581')
+  const cloudTint=new THREE.Color(), lunar=new THREE.Color('#192e64')
+  function applyDaylight(hour,flash=0) {
+    const clock=solarTime(hour)
+    const {phase,elevation,day,twilight,night,moon}=clock
+    const altitude=Math.max(0,elevation)
+    const edge=Math.cos(phase)>0?dawn:rose
+    const cover=Math.min(1,sky.rain+.8*sky.snow+.58*sky.cloudy)
+    const fill=.36*sky.rain+.62*sky.snow+.24*sky.cloudy
+    sun.position.set(-3.6*Math.cos(phase),.38+altitude*2,.95-1.9*twilight)
+    sun.position.lerp(moon,1-day)
+    sun.color.copy(EDGE_SUN).lerp(DAY_SUN,Math.min(1,altitude*1.6)).lerp(cool,cover*.86)
+    sun.intensity=(1.1+altitude*4.2)*(1-cover*.91)
+    sun.color.lerp(edge,twilight).lerp(blueHour,1-day)
+    sun.intensity=sun.intensity*day+1.13*night*(1-cover)
+    sun.shadow.radius=2.4+cover*3.2
+    ambientLight.color.copy(skyBlue).lerp(overcast,sky.rain+.46*sky.cloudy).lerp(frost,sky.snow)
+    ambientLight.intensity=(.64+altitude*.40)*(1+fill)+flash*.36
+    backLight.color.set('#bfebff').lerp(pale,sky.snow)
+    backLight.intensity=(1.05+altitude*1.25)*(1-.54*cover)+flash*1.6
+    leftLight.intensity=rightLight.intensity=(.25+altitude*.18)*(1+.21*cover)
+    scene.environmentIntensity=(.36+altitude*.25)*(1-.19*sky.rain+.24*sky.snow)
+    scene.fog.color.copy(dusk).lerp(fogClear,altitude*.7).lerp(fogRain,sky.rain).lerp(fogSnow,sky.snow)
+    scene.fog.near=2.5-1.06*cover
+    scene.fog.far=5.55-1.35*cover
+    sunFlare.update(altitude*(1-cover))
+    const dark=1-day
+    ambientLight.color.lerp(edge,.32*twilight).lerp(blueHour,.64*dark)
+    ambientLight.groundColor.set('#9f9574').lerp(midnight,dark)
+    ambientLight.intensity*=1-.12*dark+.47*twilight
+    backLight.intensity*=1-.22*dark+.6*twilight
+    backLight.color.lerp(edge,twilight).lerp(blueHour,dark)
+    leftLight.color.set('#eaf0f8').lerp(edge,twilight*.64).lerp(blueHour,dark*.74)
+    rightLight.color.copy(leftLight.color)
+    leftLight.intensity=rightLight.intensity*=1-.34*dark+.7*twilight
+    scene.environmentIntensity*=1-.53*dark+.4*twilight
+    scene.fog.color.lerp(edge,.34*twilight).lerp(midnight,dark)
+    mats.windowGlow.emissive.set('#ffc17d').lerp(rose,.79*dark)
+    mats.windowGlow.emissiveIntensity=.42+.6*cover+3.9*dark+1.6*twilight
+    cloudTint.setRGB(1,1,1).lerp(edge,twilight*.83).lerp(lunar,dark*.91)
+    clouds.group.children.forEach(c=>c.material?.uniforms?.uSkyTint?.value.copy(cloudTint))
+    nightSky.update(clock,windUniforms.time.value,cover,settings.season,sky.wet,flash)
+    water.setSky(clock,cover)
+    birds.group.visible=day>.24
+    mats.cloud.color.copy(EDGE_CLOUD).lerp(DAY_CLOUD,Math.min(1,altitude*1.8))
+    mats.cloud.emissiveIntensity=(.12+altitude*.18)*(1-cover)
   }
 
-  function apply(s = settings, instant = false) {
+  function updateWeather(dt,snap=false) {
+    const {season,weather}=settings
+    const winter=season==='winter'
+    const damp=(current,target,k)=>snap?target:THREE.MathUtils.damp(current,target,k,dt)
+    for(const mode of ['rain','snow','cloudy']) sky[mode]=damp(sky[mode],weather===mode?1:0,1.24)
+    const ready=weather==='rain' && clouds.isRainReady()
+    sky.fall=damp(sky.fall,ready?1:0,ready?1.75:3.9)
+    sky.wet=damp(sky.wet,sky.fall,sky.fall>sky.wet?.86:.24)
+    const base=winter?.67:0
+    const target=weather==='snow'?1:base
+    sky.depth=Math.max(base,damp(sky.depth,target,weather==='snow'?.22:weather==='rain'?.39:.14))
+    if(target===0 && sky.depth<.008) sky.depth=0
+    catchment.setWeather(sky.depth,winter)
+    rain.points.visible=sky.fall>.012
+    snow.points.visible=sky.snow>.014
+    cabin.setSnow(sky.depth)
+    vegetation.setSnow(sky.depth,sky.wet)
+    landscape.update(windUniforms.time.value,sky.wet,winter?0:sky.depth)
+    applyDaylight(settings.time,clouds.getState().lightning)
+  }
+
+  function apply(s=settings,instant=false) {
     landscape.updateSeason(s.season)
     vegetation.updateSeason(s.season)
     cabin.updateSeason(s.season)
     water.updateSeason(s.season)
-    climate.wind = { clear: 0.12, wind: 0.85, cloudy: 0.28, rain: 0.45, snow: 0.35 }[s.weather] ?? 0.12
-    climate.cover = { clear: 0, wind: 0.3, cloudy: 0.85, rain: 1.25, snow: 0.7 }[s.weather] ?? 0
-    climate.weatherLight = { clear: 1, wind: 0.9, cloudy: 0.65, rain: 0.45, snow: 0.58 }[s.weather] ?? 1
-    snow.points.visible = s.weather === 'snow'
-    // 雨滴由每帧的云层覆盖率统一开启；如果是直接带参启动则直接就绪
-    rain.points.visible = instant && s.weather === 'rain'
-    clouds.setWeather(s.weather, s.season, instant)
-    applyDaylight(s.time)
-    clouds.update(windUniforms.time.value, 0.016, climate.wind, climate.cover, camera, sun)
+    climate.wind={clear:.12,wind:.85,cloudy:.28,rain:.45,snow:.35}[s.weather]??.12
+    climate.cover={clear:0,wind:.3,cloudy:.85,rain:1.25,snow:.7}[s.weather]??0
+    clouds.setWeather(s.weather,s.season,instant)
+    clouds.update(windUniforms.time.value,.016,climate.wind,climate.cover,camera,sun)
+    updateWeather(0,instant||!started)
+    started=true
   }
   const off = bindParams(asset, 'climate', settings, {
     season: {
@@ -194,13 +247,10 @@ export function createScene({ asset }) {
         { label: '降雪', value: 'snow' },
       ],
     },
-    time: { label: '日照时间', type: 'number', min: 6, max: 20, step: 0.05 },
+    time: { label: '昼夜时间', type: 'number', min: 0, max: 23.99, step: 0.01 },
   }, apply, { name: '四季与天气' })
 
-  asset.register('terrarium', terrarium, { name: '四季生态箱' })
-  asset.register('base', caseParts.base, { name: '木质底座', parent: 'terrarium' })
-  asset.register('frame', caseParts.frame, { name: '黄铜框架', parent: 'terrarium' })
-  asset.register('glass', caseParts.glass, { name: '玻璃面', parent: 'terrarium' })
+  asset.register('terrarium', terrarium, { name: 'Bottled Skies · 一罐天空' })
   asset.register('terrain', landscape.group, { name: '山河地形', parent: 'terrarium' })
   asset.register('forest', vegetation.group, { name: '松林与散石', parent: 'terrarium' })
   asset.register('cabin', cabin.group, { name: '山间小屋', parent: 'terrarium' })
@@ -209,7 +259,7 @@ export function createScene({ asset }) {
   asset.register('birds', birds.group, { name: '高山飞鸟群', parent: 'terrarium' })
   asset.register('mist', mist.group, { name: '低空雾带', parent: 'terrarium' })
   asset.register('camera', camera, { name: '主相机' })
-  console.debug('[terrarium] framing', framingReport(scene, terrarium))
+  console.debug('[Bottled Skies] framing', framingReport(scene, terrarium))
 
   function play({ canvas, container, signal }) {
     const controls = new OrbitControls(camera, canvas)
@@ -231,7 +281,9 @@ export function createScene({ asset }) {
       apply(settings, true)
     }
 
-    function resetCamera() {
+    function resetCamera(viewParam = null) {
+      currentView = viewParam==='home'?null:viewParam
+      fitView()
       const damping = controls.enableDamping
       controls.enableDamping = false
       controls.update()
@@ -239,17 +291,17 @@ export function createScene({ asset }) {
         camera.position.set(0.0, 2.05, 0.05)
         controls.target.set(0.0, 0.20, 0.0)
       } else if (viewParam === 'mountain') {
-        camera.position.set(0.0, 0.58, 0.82)
-        controls.target.set(0.0, 0.28, -0.16)
+        camera.position.set(0.0, 0.701, 1.19)
+        controls.target.set(0.0, 0.579, -0.16)
       } else if (viewParam === 'waterfall') {
-        camera.position.set(-0.06, 0.38, 0.35)
-        controls.target.set(-0.055, 0.25, -0.10)
+        camera.position.set(-0.027, 0.408, 0.28)
+        controls.target.set(-0.065, 0.257, -0.149)
       } else if (viewParam === 'birds') {
         camera.position.set(0.02, 0.62, 0.55)
         controls.target.set(0.06, 0.52, -0.05)
       } else if (viewParam === 'stream') {
-        camera.position.set(0.05, 0.36, 0.38)
-        controls.target.set(-0.01, 0.22, 0.08)
+        camera.position.set(0.117, 0.323, 0.248)
+        controls.target.set(0.008, 0.178, 0.026)
       } else if (viewParam === 'clouds') {
         camera.position.set(0.0, 0.90, 1.25)
         controls.target.set(0.0, 0.90, 0.0)
@@ -259,16 +311,19 @@ export function createScene({ asset }) {
         controls.target.set(-0.16, 0.16, 0.18)
       } else if (viewParam === 'cabin-close') {
         // 小木屋精致特写：白框十字格窗、黑色木百叶窗板、原木榫卯、石烟囱与炊烟、雨水桶
-        camera.position.set(-0.18, 0.35, 0.34)
-        controls.target.set(-0.35, 0.19, 0.18)
+        camera.position.set(-0.245, 0.300, 0.396)
+        controls.target.set(-0.38, 0.214, 0.18)
       } else if (viewParam === 'lake') {
         // 湖泊生态俯瞰：清澈翡翠碧波、手作木舟、游鱼群、睡莲与木码头
-        camera.position.set(0.24, 0.50, 0.64)
+        camera.position.set(0.241, 0.463, 0.568)
         controls.target.set(0.24, 0.145, 0.38)
+      } else if (viewParam === 'shoal') {
+        camera.position.set(0.265,0.382,0.471)
+        controls.target.set(0.265,0.126,0.393)
       } else if (viewParam === 'boat') {
         // 滩头系缆木舟特写
-        camera.position.set(0.06, 0.30, 0.52)
-        controls.target.set(0.12, 0.148, 0.39)
+        camera.position.set(0.178, 0.255, 0.519)
+        controls.target.set(0.151, 0.149, 0.368)
       } else {
         camera.position.copy(HOME_POSITION)
         controls.target.copy(HOME_TARGET)
@@ -276,13 +331,21 @@ export function createScene({ asset }) {
       controls.update()
       controls.enableDamping = damping
     }
-    resetCamera()
+    let currentView
+    function fitView() {
+      const ratio = container.clientWidth / Math.max(1, container.clientHeight)
+      camera.zoom = currentView ? Math.min(1,ratio*1.28) : Math.min(.97,ratio*.735)
+      camera.updateProjectionMatrix()
+    }
+    const resize = new ResizeObserver(fitView)
+    resize.observe(container)
+    controls.minDistance = 0.105
+    resetCamera(viewParam)
     controls.enableDamping = true
     controls.dampingFactor = 0.075
     controls.rotateSpeed = 0.42
     controls.zoomSpeed = 0.55
     controls.enablePan = true
-    controls.minDistance = 0.45
     controls.maxDistance = 3.6
     controls.minPolarAngle = 0.02
     controls.maxPolarAngle = 1.48
@@ -300,28 +363,26 @@ export function createScene({ asset }) {
       update(dt) {
         elapsed += dt
         interactions.update(dt)
-        const isRaining = settings.weather === 'rain' && clouds.isRainReady()
-        rain.points.visible = isRaining
-        landscape.update(elapsed, isRaining ? 1.0 : 0.0)
         controls.update()
         const wind = climate.wind + climate.gust
         windUniforms.time.value = elapsed
         windUniforms.wind.value = wind
         clouds.update(elapsed, dt, wind, climate.cover, camera, sun)
-        // 只有六片乌云完成聚拢并覆盖整个缸顶后才允许降雨。
+        updateWeather(Math.min(.1,dt))
+        rain.update(elapsed,dt,wind,sky.fall)
+        snow.update(elapsed,dt,wind,sky.snow)
         window.__TERRARIUM_WEATHER__ = {
           ...clouds.getState(),
-          raining: rain.points.visible,
+          raining: rain.points.visible, snowDepth:sky.depth, wetness:sky.wet, lakeHits:water.group.userData.rainImpacts||0,
         }
         birds.update(elapsed)
         cabin.updateSmoke(elapsed + 2.5)
-        water.update(elapsed, wind, isRaining ? 1.0 : 0.0)
+        water.update(elapsed,wind,sky.fall)
         mist.update(elapsed, wind)
-        rain.update(elapsed, dt, wind)
-        snow.update(elapsed, dt, wind)
-        hud.update()
+        hud.update(dt)
       },
       dispose() {
+        resize.disconnect()
         controls.dispose()
         hud.dispose()
       },

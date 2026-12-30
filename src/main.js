@@ -12,8 +12,14 @@ async function main() {
     container, project: await createProject(), persistence, mode,
   })
   await host.currentEditor.play()
+  if (window.finishIntro) await window.finishIntro()
+  else {
+    container.inert=false
+    document.getElementById('sky-intro')?.remove()
+  }
 }
 main().catch((error) => {
   document.getElementById('app').textContent = `场景启动失败：${error.message}`
+  window.finishIntro?.(true)
   console.error(error)
 })

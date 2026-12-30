@@ -1,5 +1,3 @@
-// 作品 HUD：贴合设计稿图一的暗色磨砂玻璃胶囊风界面
-// 左下时间日照胶囊，中间浮动工具栏，右下天气温标与四季表盘，右上极简控制图标。
 const ICONS = {
   play: '<svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>',
   hand: '<svg viewBox="0 0 24 24"><path d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5a1.5 1.5 0 0 1 3 0V10m0-4a1.5 1.5 0 0 1 3 0v5m0-3a1.5 1.5 0 0 1 3 0v6c0 4-2.5 7-6.5 7H12c-2.5 0-4-1.4-5.2-3.2L3.5 13a1.7 1.7 0 0 1 2.6-2.1L8 13"/></svg>',
@@ -13,21 +11,27 @@ const ICONS = {
   hide: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>',
 }
 
-const SEASONS = [
-  { id: 'spring', name: 'Spring', zh: '春', temp: 18, color: '#88B058' },
-  { id: 'summer', name: 'Summer', zh: '夏', temp: 28, color: '#4E8838' },
-  { id: 'autumn', name: 'Autumn', zh: '秋', temp: 14, color: '#CC8530' },
-  { id: 'winter', name: 'Winter', zh: '冬', temp: -2, color: '#8AA5B8' },
+const paths = {
+  spring:'M4 20 16 8M7 17C0 6 14 6 20 3c1 10-2 19-13 14Z',
+  moon:'M20.8 14.2A9.2 9.2 0 0 1 9.8 3.1a9.2 9.2 0 1 0 11 11.1Z',
+  clear:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+  autumn:'M12 22v-6M5 18l1-3-4-5 5 1-1-6 4 3 2-6 2 6 4-3-1 6 5-1-4 5 1 3-7-1Z',
+  snow:'M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3M3 7l18 10M3 17 21 7M4 11l3-2-1-4m12 14-1-4 3-2M4 13l3 2-1 4M18 5l-1 4 3 2',
+  rain:'M6 15a4 4 0 1 1 1-8 5.5 5.5 0 0 1 10.5 1A3.5 3.5 0 0 1 18 15M9 15l-2 5m7-5-2 5m6-2-1 3',
+  up:'M6 15l6-6 6 6', pause:'M9 6v12m6-12v12',
+  view:'M3 8V4h5m8 0h5v4m0 8v4h-5M8 20H3v-4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+}
+for (const [key,d] of Object.entries(paths)) ICONS[key] = '<svg viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
+const seasons = [
+  ['spring','春','spring',18,'#cce5a4'], ['summer','夏','clear',28,'#f7d787'],
+  ['autumn','秋','autumn',14,'#ffbb84'], ['winter','冬','snow',-2,'#b5def7'],
 ]
-const WEATHERS = [
-  { id: 'clear', name: 'sunny', desc: '晴朗 ☀️', dt: 0, icon: '☀️' },
-  { id: 'wind', name: 'breezy', desc: '微风 💨', dt: -1, icon: '💨' },
-  { id: 'cloudy', name: 'cloudy', desc: '多云 ⛅', dt: -2, icon: '⛅' },
-  { id: 'rain', name: 'rainy', desc: '阵雨 🌧️', dt: -3, icon: '🌧️' },
-  { id: 'snow', name: 'snowy', desc: '降雪 ❄️', dt: -5, icon: '❄️' },
+const weather = [
+  ['clear','晴朗',0], ['wind','微风',-1], ['cloudy','多云',-2], ['rain','阵雨',-3], ['snow','降雪',-5],
 ]
+const views = [['home','全景复位'],['cabin','林间木屋'],['cabin-close','木屋近景'],['stream','溪流木桥'],['lake','湖畔'],['boat','木舟与睡莲'],['shoal','观鱼'],['mountain','雪山云海'],['waterfall','瀑布'],['top','俯瞰']]
 const TOOLS = [
-  { id: 'hand', name: '观察', hint: '拖动旋转视角 · 滚轮缩放 · 揪住云角拖拽飞舞 · 点击水面生波纹' },
+  { id: 'hand', name: '观察', hint: '拖动旋转 · 滚轮缩放 · 点击湖面泛起涟漪' },
   { id: 'wind', name: '唤风', hint: '滑动鼠标引发阵风，树冠与水波泛起涟漪' },
   { id: 'cloudy', name: '造云', hint: '在天顶点击聚拢新云 · 可鼠标揪住云角拉扯形变' },
   { id: 'mist', name: '生雾', hint: '点击湖面或草甸，泛起轻柔低雾' },
@@ -78,288 +82,264 @@ function createWindAudio() {
 export function createHUD({ container, signal, settings, apply, climate, onTool, onReset, onTime }) {
   const style = document.createElement('style')
   style.textContent = `
-    .th-root { position:absolute; inset:0; pointer-events:none; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; color:#EEE9DD; z-index:20; }
-    .th-root * { box-sizing:border-box; }
-    .th-brand { position:absolute; top:22px; left:26px; }
-    .th-brand .name { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Serif SC",serif; font-size:22px; font-weight:500; letter-spacing:.12em; color:rgba(245,242,235,.94); text-shadow:0 1px 8px rgba(0,0,0,.7); }
-    .th-tools { position:absolute; top:18px; right:22px; display:flex; gap:6px; }
-    .th-tool-btn { pointer-events:auto; width:32px; height:32px; border-radius:50%; border:1px solid rgba(255,255,255,.08) !important;
-      background:rgba(20,20,18,.45) !important; backdrop-filter:blur(10px); color:rgba(240,236,228,.7) !important; cursor:pointer;
-      display:flex; align-items:center; justify-content:center; transition:background .18s,color .18s,transform .18s; padding:0; }
-    .th-tool-btn:hover { background:rgba(60,56,48,.65) !important; color:#FFF8EA !important; }
-    .th-tool-btn svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-
-    /* 左下：时间日照胶囊 */
-    .th-time-pill { position:absolute; left:22px; bottom:22px; height:42px; border-radius:22px;
-      background:rgba(22,21,19,.68); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-      border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.28);
-      display:flex; align-items:center; padding:0 12px 0 10px; gap:8px; pointer-events:auto; user-select:none; }
-    .th-play-btn { width:22px; height:22px; border:none; background:transparent; color:rgba(240,236,228,.7);
-      cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
-    .th-play-btn svg { width:10px; height:10px; }
-    .th-time-val { font-size:15px; font-weight:400; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:#EDE7DA; margin-right:4px; }
-    .th-sun-slider { width:74px; height:32px; cursor:ew-resize; touch-action:none; }
-
-    /* 中间：工具栏浮动胶囊 */
-    .th-dock-wrap { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:8px; }
-    .th-hint { height:12px; font-size:10px; letter-spacing:.06em; color:rgba(240,236,228,.58); text-shadow:0 1px 4px #000; white-space:nowrap; }
-    .th-dock { display:flex; align-items:center; gap:4px; padding:4px 6px; border-radius:24px;
-      background:rgba(22,21,19,.68); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-      border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.28); pointer-events:auto; }
-    .th-dock-btn { width:34px; height:34px; border-radius:17px; border:none !important;
-      background:transparent !important; color:rgba(240,236,228,.72) !important; cursor:pointer;
-      display:flex; align-items:center; justify-content:center; transition:all .18s; padding:0; }
-    .th-dock-btn:hover { color:#FFF8EA !important; background:rgba(255,255,255,.08) !important; }
-    .th-dock-btn.active { background:rgba(155,118,52,.48) !important; color:#F9DC9F !important; box-shadow:inset 0 0 10px rgba(245,205,125,.2); }
-    .th-dock-btn svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-
-    /* 右下：天气温度与四季卡片 */
-    .th-climate-card { position:absolute; right:22px; bottom:22px; width:72px; border-radius:20px;
-      background:rgba(22,21,19,.68); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-      border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.28);
-      display:flex; flex-direction:column; align-items:center; padding:10px 6px 8px; pointer-events:auto; user-select:none; }
-    .th-temp-val { font-size:15px; font-weight:400; line-height:1; color:#EDE7DA; }
-    .th-weather-label { font-size:10px; color:rgba(240,236,228,.82); margin-top:4px; letter-spacing:.03em;
-      cursor:pointer; padding:2px 6px; border-radius:6px; background:rgba(255,255,255,.07); transition:all .2s;
-      display:inline-flex; align-items:center; gap:2px; }
-    .th-weather-label:hover { background:rgba(255,255,255,.18); color:#FFF; transform:scale(1.05); }
-    .th-dial-svg { width:52px; height:52px; margin-top:8px; cursor:pointer; }
-    .th-restore { position:absolute; top:18px; right:18px; opacity:.4; z-index:30; }
-    .th-restore:hover { opacity:1; }
-
-    @media (max-width:760px) {
-      .th-time-pill { left:12px; bottom:14px; transform:scale(.85); transform-origin:left bottom; }
-      .th-climate-card { right:12px; bottom:14px; transform:scale(.85); transform-origin:right bottom; }
-      .th-dock-wrap { bottom:14px; transform:translateX(-50%) scale(.9); }
-      .th-hint { display:none; }
-    }
+.th-root,.th-restore{--ink:#fff8e9;--muted:#d2cebf;--accent:#cce5a4;--edge:clamp(16px,2.3vw,42px);font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);position:absolute;z-index:20}
+.th-root{inset:0;pointer-events:none;background:linear-gradient(#09110fa3,transparent 20%,transparent 73%,#070e0ccb)}
+.th-root *{box-sizing:border-box}
+.th-root [hidden],button.th-restore[hidden]{display:none!important}
+.th-root svg,.th-restore svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.th-root button,button.th-restore{appearance:none;pointer-events:auto;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;background:transparent!important;color:var(--ink)!important;border:0!important;border-radius:14px!important;font:500 14px "Segoe UI","Microsoft YaHei",sans-serif!important;padding:0 14px;height:42px;min-width:42px;transition:background .2s,color .2s,transform .2s}
+.th-root button:hover,button.th-restore:hover{background:#ffffff22!important}
+.th-root button:active{transform:scale(.96)}
+.th-root button[aria-pressed=true],.th-root .play{background:var(--accent)!important;color:#182319!important}
+.th-root :focus-visible,.th-restore:focus-visible{outline:2px solid white;outline-offset:3px}
+.th-root .glass,button.th-restore{pointer-events:auto;background:linear-gradient(125deg,#252920ed,#121714de)!important;border:1px solid #fff5cf30!important;box-shadow:inset 0 1px #ffffff0d,0 8px 30px #0003;backdrop-filter:blur(22px);border-radius:20px!important;padding:5px;display:flex;align-items:center;gap:3px}
+.th-root .bar{position:absolute;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between}
+.th-root .top,button.th-restore{top:max(22px,env(safe-area-inset-top))}
+button.th-restore{right:var(--edge);opacity:.65}
+.th-root .bottom{bottom:max(26px,env(safe-area-inset-bottom))}
+.th-root .center{position:absolute;left:50%;transform:translateX(-50%)}
+.th-root .brand{display:flex;align-items:center;gap:9px;font:normal 23px Georgia,serif;letter-spacing:.025em;text-shadow:0 2px 8px #000}
+.th-root .brand img{width:54px;height:54px}
+.th-root .brand small{display:block;font:500 11px "Microsoft YaHei",sans-serif;letter-spacing:.46em;color:var(--accent);margin-top:3px}
+.th-root .actions button{padding:0}
+.th-root .seasons button{padding:0 18px;border-radius:24px!important}
+.th-root .seasons{border-radius:32px!important}
+.th-root .dock{padding:7px;gap:5px;border-radius:23px!important}
+.th-root .dock button{flex-direction:column;gap:4px;height:62px;width:68px;font-size:12px!important;letter-spacing:.08em}
+.th-root .dock svg{width:23px;height:23px}
+.th-root .dock button:nth-child(5){margin-left:10px}
+.th-root .dock button:nth-child(5):before{content:"";height:32px;width:1px;background:#fff3;position:absolute;margin-right:83px}
+.th-root .clock,.th-root .forecast{padding:10px 15px;gap:14px;height:74px}
+.th-root .play{border-radius:50%!important;padding:0}
+.th-root .readout{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.th-root b{font:500 23px/1.1 "Segoe UI";font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.th-root .minor{color:var(--muted);font-size:12px}
+.th-root input[type=range]{display:block;appearance:none;width:148px;height:20px;margin:2px 0 -4px;border:none;padding:0;background:linear-gradient(to right,var(--accent) var(--progress),#ffffff36 var(--progress)) center/100% 4px no-repeat;cursor:pointer;accent-color:var(--accent)}
+.th-root input::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px #0003}
+.th-root .forecast{padding:5px}
+.th-root .forecast button{height:62px;gap:15px}
+.th-root .forecast svg:first-child{width:32px;height:32px;color:var(--accent)}
+.th-root .forecast span{display:grid;gap:3px;text-align:left}
+.th-root .popup{position:absolute;bottom:calc(100% + 15px);right:0;display:grid;grid-template-columns:1fr;padding:8px;min-width:175px;max-height:55vh;overflow:auto}
+.th-root .popup button{justify-content:flex-start;gap:14px}
+.th-root .views{left:50%;transform:translateX(-10%);right:auto}
+.th-root .hint{position:absolute;bottom:calc(100% + 16px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:9px 16px;background:#101712e8;border-radius:16px;color:#fff;font-size:13px;text-align:center}
+@media(max-width:940px){
+.th-root .clock,.th-root .forecast{height:62px;padding:6px;gap:6px}
+.th-root input[type=range]{width:102px}
+.th-root .forecast button{height:48px;gap:8px;padding:0 7px}
+.th-root .dock button{width:52px;height:54px;padding:0}
+.th-root .dock button:nth-child(5):before{margin-right:67px}
+.th-root .seasons button{padding:0 12px}
+}
+@media(max-width:740px){
+.th-root .top{align-items:flex-start;top:max(14px,env(safe-area-inset-top))}
+.th-root .seasons{top:59px}
+.th-root .brand{font-size:17px;gap:7px}
+.th-root .brand small{font-size:8px}
+.th-root .brand img{width:36px;height:40px}
+.th-root .actions{padding:2px}
+.th-root .actions button{height:38px;min-width:38px}
+.th-root .bottom{bottom:max(14px,env(safe-area-inset-bottom));padding-bottom:78px}
+.th-root .dock{bottom:0;width:min(100%,390px);justify-content:space-around}
+.th-root .views{bottom:78px;left:auto;right:0;transform:none}
+.th-root .hint,.th-root .popup{bottom:calc(100% + 8px)}
+.th-root .clock{padding-right:10px}
+.th-root .forecast svg:first-child{width:23px;height:23px}
+.th-root b{font-size:19px}
+}
+@media(max-width:375px){
+.th-root .forecast svg:first-child,.th-root .readout .minor{display:none}
+.th-root input[type=range]{width:82px}
+.th-root .seasons button{padding:0 9px}
+}
+@media(max-height:500px){
+.th-root .brand,.th-root .minor{display:none}
+.th-root .top{top:6px;justify-content:flex-end}
+.th-root .seasons{top:0;left:0;transform:none}
+.th-root .bottom{bottom:6px;padding:0}
+.th-root .dock{width:auto;bottom:auto;gap:1px;padding:3px}
+.th-root .dock button{width:42px;height:48px;font-size:11px!important}
+.th-root .dock button:nth-child(5){margin:0}
+.th-root .dock button:nth-child(5):before,.th-root .forecast svg:first-child{display:none}
+.th-root .clock,.th-root .forecast{height:54px;padding:3px}
+.th-root input[type=range]{width:68px}
+.th-root .popup{grid-template-columns:repeat(2,1fr)}
+.th-root .popup button{white-space:nowrap}
+}
+@media(prefers-reduced-motion:reduce){.th-root button{transition:none}}
+.th-root .brand div,.th-root .hint{color:var(--ink)!important}
+.th-root .forecast span.minor{display:block}
+@media(max-width:740px) and (min-height:501px){
+.th-root .popup:not(.views){display:flex;left:0;justify-content:space-around;padding:5px}
+.th-root .popup:not(.views) button{flex-direction:column;gap:3px;height:56px;flex:1;padding:0;font-size:12px!important}
+.th-root .popup.views{bottom:calc(100% + 8px)}
+}
+@media(max-height:500px) and (min-width:741px){
+.th-root .seasons button{padding:0 10px}
+}
   `
   const root = document.createElement('div')
   root.className = 'th-root'
-  container.append(style, root)
   const audio = createWindAudio()
-
-  function setIcon(b, icon, size = 16) {
-    b.innerHTML = ICONS[icon] || ''
-    const svg = b.querySelector('svg')
-    if (svg) svg.style.cssText = `width:${size}px;height:${size}px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;`
-  }
-
-  // 1. 顶部品牌字
-  const brand = document.createElement('div')
-  brand.className = 'th-brand'
-  brand.innerHTML = '<div class="name">生态缸</div>'
-  root.append(brand)
-
-  // 2. 右上极简操作按钮
-  const tools = document.createElement('div')
-  tools.className = 'th-tools'
-  const soundBtn = document.createElement('button')
-  soundBtn.className = 'th-tool-btn'
-  soundBtn.title = '环境音效'
-  setIcon(soundBtn, 'soundOff', 15)
-  soundBtn.addEventListener('click', () => {
-    const on = audio.toggle()
-    setIcon(soundBtn, on ? 'soundOn' : 'soundOff', 15)
-  })
-  const fsBtn = document.createElement('button')
-  fsBtn.className = 'th-tool-btn'
-  fsBtn.title = '全屏'
-  setIcon(fsBtn, 'fullscreen', 15)
-  fsBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen()
-    else container.parentElement?.requestFullscreen?.()
-  })
-  const hideBtn = document.createElement('button')
-  hideBtn.className = 'th-tool-btn'
-  hideBtn.title = '隐藏 HUD'
-  setIcon(hideBtn, 'hide', 15)
-  hideBtn.addEventListener('click', () => {
-    root.style.display = 'none'; restore.style.display = ''
-  })
-  tools.append(soundBtn, fsBtn, hideBtn)
-  root.append(tools)
-
+  const iconButton = (id,label) => `<button class="${id}" title="${label}" aria-label="${label}">${ICONS[id]}</button>`
+  root.innerHTML = `
+    <div class="top bar">
+      <div class="brand" aria-label="Bottled Skies · 一罐天空">
+        <img src="/bottled-skies.svg" alt="">
+        <div>Bottled Skies<small>一罐天空</small></div>
+      </div>
+      <div class="seasons center glass" role="group" aria-label="季节">
+        ${seasons.map(([id,name,icon],i)=>`<button data-season="${id}" title="${name}季 · ${'QWER'[i]}">${ICONS[icon]}${name}</button>`).join('')}
+      </div>
+      <div class="actions glass">${iconButton('soundOff','环境音')}${iconButton('fullscreen','全屏')}${iconButton('hide','隐藏界面 · H')}</div>
+    </div>
+    <div class="bottom bar">
+      <div class="clock glass">
+        ${iconButton('play','播放时间')}
+        <div><div class="readout"><b></b><span class="minor"></span></div>
+        <input type="range" aria-label="昼夜时间" min="0" max="1439" step="1"></div>
+      </div>
+      <div class="dock center glass" role="group" aria-label="互动工具">
+        ${TOOLS.map(t=>`<button data-tool="${t.id}" title="${t.hint}">${ICONS[t.id]}${t.name}</button>`).join('')}
+        <button class="view" aria-expanded="false">${ICONS.view}视角</button>
+      </div>
+      <div class="forecast glass"><button aria-expanded="false" title="切换天气 · T"></button></div>
+      <div class="popup glass" hidden>${weather.map(([id,name])=>`<button data-weather="${id}">${ICONS[id]}${name}</button>`).join('')}</div>
+      <div class="views popup glass" hidden>${views.map(([id,name])=>`<button data-view="${id}">${ICONS[id==='home'?'reset':'view']}${name}</button>`).join('')}</div>
+      <div class="hint" role="status" hidden></div>
+    </div>`
   const restore = document.createElement('button')
-  restore.className = 'th-tool-btn th-restore'
-  setIcon(restore, 'hide', 15)
-  restore.title = '恢复 HUD'
-  restore.style.display = 'none'
-  restore.addEventListener('click', () => {
-    root.style.display = ''; restore.style.display = 'none'
-  })
-  container.append(restore)
-
-  // 3. 左下时间胶囊
-  const timePill = document.createElement('div')
-  timePill.className = 'th-time-pill'
-  const playBtn = document.createElement('button')
-  playBtn.className = 'th-play-btn'
-  playBtn.title = '时间流逝'
-  playBtn.innerHTML = ICONS.play
-  let autoTime = false
-  playBtn.addEventListener('click', () => {
-    autoTime = !autoTime
-    playBtn.style.color = autoTime ? '#F7D48C' : 'rgba(240,236,228,.7)'
-  })
-  const timeVal = document.createElement('span')
-  timeVal.className = 'th-time-val'
-  timeVal.textContent = '15:14'
-
-  const NS = 'http://www.w3.org/2000/svg'
-  const sunSlider = document.createElementNS(NS, 'svg')
-  sunSlider.setAttribute('viewBox', '0 0 74 32')
-  sunSlider.classList.add('th-sun-slider')
-  sunSlider.innerHTML = `
-    <path d="M6 24 Q37 4 68 24" fill="none" stroke="rgba(240,236,228,.24)" stroke-width="1.2" stroke-dasharray="2 2"/>
-    <g class="sun-knob"><circle r="4" fill="#F7D48C"/><circle r="7" fill="rgba(247,212,140,.2)"/></g>
-  `
-  timePill.append(playBtn, timeVal, sunSlider)
-  root.append(timePill)
-
-  const sunKnob = sunSlider.querySelector('.sun-knob')
-  function updateTimeUI() {
-    const t = THREE_CLAMP((settings.time - 6) / 14)
-    const x = 6 + t * 62, y = 24 - 40 * t * (1 - t)
-    sunKnob.setAttribute('transform', `translate(${x} ${y})`)
-    const total = Math.round(settings.time * 60)
-    timeVal.textContent = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  restore.className = 'th-restore'
+  restore.title = '显示界面 · H'
+  restore.innerHTML = ICONS.hide
+  restore.hidden = true
+  container.append(style,root,restore)
+  const get = q => root.querySelector(q)
+  const forecast = get('.forecast button'), play = get('.play'), slider = get('input')
+  const hint = get('.hint'), sound = get('.soundOff')
+  const menus = [[forecast,get('.popup')],[get('.view'),get('.views')]]
+  let timer, autoTime = false
+  function menu(active) {
+    hint.hidden = true
+    for (const [button,panel] of menus) {
+      panel.hidden = button !== active
+      button.setAttribute('aria-expanded',String(!panel.hidden))
+    }
   }
-  function setTimeFromEvent(e) {
-    const rect = sunSlider.getBoundingClientRect()
-    const x = (e.clientX - rect.left) / rect.width * 74
-    settings.time = 6 + THREE_CLAMP((x - 6) / 62) * 14
-    onTime(settings.time)
-    updateTimeUI()
+  for (const [button,panel] of menus) button.onclick = () => menu(panel.hidden ? button : null)
+  document.addEventListener('pointerdown', e => {
+    if (!menus.some(([button,panel])=>button.contains(e.target)||panel.contains(e.target))) menu()
+  },{signal,capture:true})
+  function toggleUI() {
+    menu()
+    root.hidden = !root.hidden
+    restore.hidden = !root.hidden
   }
-  let timeDragging = false
-  sunSlider.addEventListener('pointerdown', (e) => {
-    timeDragging = true; sunSlider.setPointerCapture(e.pointerId); setTimeFromEvent(e); e.preventDefault()
-  })
-  sunSlider.addEventListener('pointermove', (e) => { if (timeDragging) setTimeFromEvent(e) })
-  sunSlider.addEventListener('pointerup', () => { timeDragging = false })
-
-  // 4. 中间工具栏浮动胶囊
-  const dockWrap = document.createElement('div')
-  dockWrap.className = 'th-dock-wrap'
-  const hint = document.createElement('div')
-  hint.className = 'th-hint'
-  const dock = document.createElement('div')
-  dock.className = 'th-dock'
-  dockWrap.append(hint, dock)
-  root.append(dockWrap)
-
-  const dockButtons = []
-  function selectTool(id) {
-    for (const b of dockButtons) b.classList.toggle('active', b.dataset.tool === id)
-    const item = TOOLS.find((t) => t.id === id)
-    hint.textContent = item?.hint || ''
-    onTool(id)
+  get('.hide').onclick = restore.onclick = toggleUI
+  sound.setAttribute('aria-pressed','false')
+  sound.onclick = () => {
+    const on = audio.toggle()
+    sound.innerHTML = on ? ICONS.soundOn : ICONS.soundOff
+    sound.setAttribute('aria-pressed',String(on))
   }
-  for (const item of TOOLS) {
-    const b = document.createElement('button')
-    b.className = 'th-dock-btn'
-    b.dataset.tool = item.id
-    b.title = item.name
-    setIcon(b, item.id, 17)
-    b.addEventListener('click', () => selectTool(item.id))
-    dockButtons.push(b)
-    dock.append(b)
+  const fs = get('.fullscreen')
+  fs.hidden = !document.fullscreenEnabled
+  fs.onclick = () => document.fullscreenElement ? document.exitFullscreen() : container.parentElement.requestFullscreen()
+  function mark(key,value) {
+    for (const b of root.querySelectorAll('[data-'+key+']')) b.setAttribute('aria-pressed',String(b.dataset[key]===value))
   }
-  const resetBtn = document.createElement('button')
-  resetBtn.className = 'th-dock-btn'
-  resetBtn.title = '重置视角'
-  setIcon(resetBtn, 'reset', 16)
-  resetBtn.addEventListener('click', onReset)
-  dock.append(resetBtn)
-
-  // 5. 右下：天气、温度与四季转盘
-  const climateCard = document.createElement('div')
-  climateCard.className = 'th-climate-card'
-  const tempVal = document.createElement('div')
-  tempVal.className = 'th-temp-val'
-  tempVal.textContent = '18°'
-  const weatherLabel = document.createElement('div')
-  weatherLabel.className = 'th-weather-label'
-  weatherLabel.textContent = 'sunny'
-
-  const dialSvg = document.createElementNS(NS, 'svg')
-  dialSvg.setAttribute('viewBox', '0 0 52 52')
-  dialSvg.classList.add('th-dial-svg')
-  dialSvg.setAttribute('title', '点击切换四季')
-  dialSvg.innerHTML = `
-    <circle cx="26" cy="26" r="23" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="2.5"/>
-    <circle class="th-dial-track" cx="26" cy="26" r="23" fill="none" stroke="#F4C779" stroke-width="2.8" stroke-dasharray="36 108" stroke-linecap="round"/>
-    <circle class="th-dial-dot" cx="26" cy="3" r="3.2" fill="#FFE29E"/>
-    <text class="th-dial-name" x="26" y="30" text-anchor="middle" fill="#EDE7DA" font-size="10" font-weight="500">Spring</text>
-  `
-  climateCard.append(tempVal, weatherLabel, dialSvg)
-  root.append(climateCard)
-
-  const dialTrack = dialSvg.querySelector('.th-dial-track')
-  const dialDot = dialSvg.querySelector('.th-dial-dot')
-  const dialName = dialSvg.querySelector('.th-dial-name')
-
-  function cycleSeason() {
-    const curIdx = SEASONS.findIndex((s) => s.id === settings.season)
-    const nextIdx = (curIdx + 1) % SEASONS.length
-    settings.season = SEASONS[nextIdx].id
-    refresh()
+  function skyIcon(){
+    return settings.weather==='clear' && (settings.time<5.7 || settings.time>=18.5) ? 'moon' : settings.weather
   }
-  dialSvg.addEventListener('click', cycleSeason)
-
-  weatherLabel.style.cursor = 'pointer'
-  weatherLabel.title = '点击切换天气'
-  weatherLabel.addEventListener('click', () => {
-    const curIdx = WEATHERS.findIndex((w) => w.id === settings.weather)
-    const nextIdx = (curIdx + 1) % WEATHERS.length
-    settings.weather = WEATHERS[nextIdx].id
-    refresh()
-  })
-
   function refresh() {
+    const [,season,,temp,color] = seasons.find(([id])=>id===settings.season)
+    const [id,name,offset] = weather.find(([id])=>id===settings.weather)
+    root.style.setProperty('--accent',color)
+    forecast.dataset.icon=skyIcon()
+    forecast.innerHTML = `${ICONS[forecast.dataset.icon]}<span><b>${temp+offset}°C</b><span class="minor">${season}季 · ${name}</span></span>${ICONS.up}`
+    mark('season',settings.season)
+    mark('weather',settings.weather)
     apply(settings)
-    updateTimeUI()
-    const s = SEASONS.find((v) => v.id === settings.season)
-    const w = WEATHERS.find((v) => v.id === settings.weather)
-    tempVal.textContent = `${s.temp + w.dt}°`
-    weatherLabel.textContent = `${w.icon} ${w.name}`
-    weatherLabel.title = `当前天气：${w.desc}（点击切换）`
-    dialName.textContent = s.name
-
-    const sIdx = SEASONS.findIndex((v) => v.id === settings.season)
-    const rot = sIdx * 90
-    dialTrack.setAttribute('transform', `rotate(${rot} 26 26)`)
-    dialDot.setAttribute('transform', `rotate(${rot} 26 26)`)
+    menu()
   }
-
-  refresh()
-  selectTool('hand')
-
-  const onKey = (e) => {
-    const si = ['q', 'w', 'e', 'r'].indexOf(e.key.toLowerCase())
-    if (si >= 0) { settings.season = SEASONS[si].id; refresh() }
-    if (e.key.toLowerCase() === 't') {
-      const curIdx = WEATHERS.findIndex((w) => w.id === settings.weather)
-      settings.weather = WEATHERS[(curIdx + 1) % WEATHERS.length].id
+  function selectTool(id,show=true) {
+    mark('tool',id)
+    onTool(id)
+    if (!show) return
+    hint.textContent = TOOLS.find(t=>t.id===id).hint
+    hint.hidden = false
+    clearTimeout(timer)
+    timer = setTimeout(()=>hint.hidden=true,3200)
+  }
+  root.addEventListener('click',e=>{
+    const data = e.target.closest('button')?.dataset
+    if (!data) return
+    if (data.tool) selectTool(data.tool)
+    if (data.view) {
+      onReset(data.view==='home'?null:data.view)
+      menu()
+      get('.view').focus()
+    }
+    if (data.season || data.weather) {
+      if (data.season) settings.season = data.season
+      if (data.weather) settings.weather = data.weather
+      refresh()
+      if (data.weather) forecast.focus()
+    }
+  })
+  function setPlaying(on) {
+    autoTime = on
+    play.innerHTML = on ? ICONS.pause : ICONS.play
+    play.title = on ? '暂停时间' : '播放时间'
+    play.setAttribute('aria-label',play.title)
+  }
+  play.onclick = () => setPlaying(!autoTime)
+  function timeUI() {
+    const icon=skyIcon()
+    if(forecast.dataset.icon!==icon && forecast.firstElementChild){
+      forecast.firstElementChild.outerHTML=ICONS[icon]
+      forecast.dataset.icon=icon
+    }
+    const minutes = Math.floor(settings.time*60+.00001)%1440
+    const label = [Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':')
+    slider.value = minutes
+    slider.style.setProperty('--progress',minutes*100/1439+'%')
+    slider.setAttribute('aria-valuetext',label)
+    get('.clock b').textContent = label
+    get('.clock .minor').textContent = minutes<285?'深夜':minutes<345?'黎明':minutes<410?'日出':minutes<540?'清晨':minutes<690?'上午':minutes<810?'正午':minutes<1020?'午后':minutes<1125?'日落':minutes<1170?'暮色':'夜晚'
+  }
+  slider.oninput = () => {
+    setPlaying(false)
+    settings.time = Number(slider.value)/60
+    onTime(settings.time)
+    timeUI()
+  }
+  window.addEventListener('keydown',e=>{
+    if (e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.target.isContentEditable) return
+    const key = e.key.toLowerCase()
+    if (key==='h') toggleUI()
+    if (key==='escape') menu()
+    const index = 'qwer'.split('').indexOf(key)
+    if (index>=0) { settings.season = seasons[index][0]; refresh() }
+    if (key==='t') {
+      settings.weather = weather[(weather.findIndex(([id])=>id===settings.weather)+1)%weather.length][0]
       refresh()
     }
-    if (e.key.toLowerCase() === 'h') root.style.display = root.style.display === 'none' ? '' : 'none'
-  }
-  window.addEventListener('keydown', onKey, { signal })
-
+  },{signal})
+  refresh()
+  timeUI()
+  selectTool('hand',false)
   return {
-    update() {
+    update(dt) {
       if (autoTime) {
-        settings.time = 6 + ((settings.time - 6 + 0.008) % 14)
+        settings.time = (settings.time + dt*.25) % 24
         onTime(settings.time)
-        updateTimeUI()
+        timeUI()
       }
       const base = { clear: 0.05, wind: 0.5, cloudy: 0.14, rain: 0.38, snow: 0.2 }[settings.weather] ?? 0.1
       audio.setLevel(base + climate.gust * 0.2)
     },
-    dispose() { audio.dispose(); style.remove(); root.remove(); restore.remove() },
+    dispose() { clearTimeout(timer); audio.dispose(); style.remove(); root.remove(); restore.remove() },
   }
 }
-
-function THREE_CLAMP(v, min = 0, max = 1) { return Math.max(min, Math.min(max, v)) }

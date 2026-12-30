@@ -1,7 +1,8 @@
+import {createLakeLife} from './lake-life.js'
 // 水：3D 悬空飞坠瀑布（自然多股水练、柔化羽化边缘、杜绝洋葱瓶状畸变）、深切峡谷跌水深潭与险滩沟渠、参考 evanw/webgl-water 物理清透湖面（天光云影与山峦动态倒影、双频钻石高光闪耀、水深吸光折射透视湖底焦散）、冬日晶莹冰瀑、秋季河面浮叶、以及前缘透亮水体剖面。
 import * as THREE from 'three'
 import { merge as mergeGeometries } from './kit/geo.js'
-import { metricUV } from './kit/textures.js'
+import { rng, metricUV } from './kit/textures.js'
 import { createWaterField } from './water-simulation.js'
 import {
   heightAt, riverLevelAt, riverHalfWidthAt, headwaterLevelAt,
@@ -207,13 +208,14 @@ function createFloatingLeaves(mats) {
   return { mesh: leavesMesh, update }
 }
 
-export function createWater(mats) {
+export function createWater(mats, sun) {
   const group = new THREE.Group()
   group.name = '瀑布与河湖'
   const ripples = Array.from({ length: RIPPLE_COUNT }, () => new THREE.Vector4(0, 0, -100, 0))
   const uniforms = {
     time: { value: 3.2 }, wind: { value: 0.12 }, ripples: { value: ripples },
     rain: { value: 0 },
+    sky:{ value:new THREE.Vector4(1,0,0,0) }, moon:{value:new THREE.Vector3()},
   }
   let rippleCursor = 0
   let rippleTotal = 0
@@ -230,7 +232,7 @@ export function createWater(mats) {
     new THREE.Vector3(-0.065, 0.213, -0.160), // 跌入深切峡谷深潭 (Plunge Pool Basin)
   ], false, 'catmullrom', 0.25)
 
-  const FALL_COLS = 12, FALL_ROWS = 48
+  const FALL_COLS = 36, FALL_ROWS = 78
   const fPos = [], fUv = [], fIdx = []
   const vPos = [], vUv = []
 
@@ -242,7 +244,8 @@ export function createWater(mats) {
     const nx = -tan.z / length, nz = tan.x / length
 
     // 严谨控制宽度变化：上口狭窄 (0.038m) -> 中段平顺 (0.046m) -> 跃水展开 (0.054m) -> 潭底收敛入池 (0.058m)
-    const width = THREE.MathUtils.lerp(0.038, 0.058, t) * (1.0 + Math.sin(t * Math.PI) * 0.12)
+    const width = 0.037 + t*0.020 + 0.006*Math.sin(t*11.6) + 0.005*Math.sin(t*18.5)
+    const bend = Math.sin(t*Math.PI)*Math.sin(t*9.8)*0.004
 
     for (let col = 0; col <= FALL_COLS; col++) {
       const u = col / FALL_COLS
@@ -250,14 +253,14 @@ export function createWater(mats) {
       const bulge = Math.max(0, 1 - across * across)
 
       // 3D 柱面微拱截面
-      const x = c.x + nx * across * width * 0.5
+      const x = c.x + bend + nx * across * width * 0.5
       const z = c.z + nz * across * width * 0.5 + bulge * 0.0035
-      const y = c.y - bulge * 0.0010
+      const y = c.y + 0.0022*Math.sin(u*29+t*4) + 0.0045*Math.sin(t*12.56)*Math.sin(t*Math.PI)
       fPos.push(x, y, z)
       fUv.push(u, 1 - t)
 
       // 外层轻柔水雾帘 (向外微张 0.002m)
-      const vx = c.x + nx * across * (width * 1.15) * 0.5
+      const vx = c.x + bend + nx * across * (width * 1.15) * 0.5
       const vz = c.z + nz * across * (width * 1.15) * 0.5 + bulge * 0.0055
       const vy = c.y + 0.0008
       vPos.push(vx, vy, vz)
@@ -277,35 +280,29 @@ export function createWater(mats) {
   fallsGeo.computeVertexNormals()
 
   const fallsMat = new THREE.ShaderMaterial({
-    name: '瀑布 · 自然飞流白练', uniforms: { uTime: uniforms.time },
+    name: '瀑布 · 自然飞流白练', uniforms: { uSky: uniforms.sky, uTime: uniforms.time },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: WATER_VERT,
     fragmentShader: /* glsl */`
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       varying vec2 vUv;
       #include <common>
       #include <logdepthbuf_pars_fragment>
       ${NOISE}
       void main() {
         vec2 uv = vUv;
-        float flow = uv.y * 4.6 + uTime * 2.8;
-
-        // 纵向多股缕缕白练 (Braided Water Chutes)
-        float strands = pow(0.5 + 0.5 * sin(uv.x * 42.0 + fbm(vec2(uv.x * 8.0, flow * 1.4)) * 5.2), 3.0);
-        float bodyNoise = fbm(vec2(uv.x * 12.0, flow * 2.2));
-        float aerated = strands * 0.65 + bodyNoise * 0.35;
-
-        // 柔和羽化边缘 (Soft Natural Edge Falloff)：保持宽阔丰满的白水帘面，两侧自然羽化
-        float edge = smoothstep(0.0, 0.12, uv.x) * (1.0 - smoothstep(0.88, 1.0, uv.x));
-        edge = pow(edge, 0.75);
-
-        // 清澈高山雪水 -> 充气湍急白水
-        vec3 waterTint = vec3(0.24, 0.72, 0.82);
-        vec3 pureWhite = vec3(0.96, 0.98, 1.0);
-        vec3 col = mix(waterTint, pureWhite, 0.35 + aerated * 0.65);
-
-        float alpha = edge * (0.35 + aerated * 0.55);
-        gl_FragColor = vec4(col, alpha);
+        float progress = 1.-uv.y;
+        float flow = sqrt(progress+0.12)*8.-uTime*3.4;
+        float turbulence = fbm(vec2(uv.x*5.,flow*1.4));
+        float lane = uv.x + 0.095*(turbulence-0.5) + 0.032*sin(progress*14.);
+        float ribbons = fbm(vec2(lane*19.,flow*0.63));
+        float bubbles = fbm(vec2(lane*37.,flow*6.1));
+        float collision = exp(-pow(abs(progress-0.51)*12.,2.)) + smoothstep(0.76,1.,progress);
+        float aeration = smoothstep(0.28,0.84,ribbons*0.74+bubbles*0.26+collision*0.24);
+        float edge = smoothstep(0.01,0.16,min(lane,1.-lane));
+        vec3 col = mix(vec3(0.035,0.29,0.34),vec3(0.92,1.,1.),aeration);
+        float alpha = edge*(0.52+0.46*aeration);
+        gl_FragColor = vec4(col * mix(vec3(.12,.23,.41),vec3(1.),uSky.x), alpha);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }
@@ -324,11 +321,11 @@ export function createWater(mats) {
   veilGeo.computeVertexNormals()
 
   const veilMat = new THREE.ShaderMaterial({
-    name: '瀑布 · 飘逸飞溅水纱', uniforms: { uTime: uniforms.time },
+    name: '瀑布 · 飘逸飞溅水纱', uniforms: { uSky: uniforms.sky, uTime: uniforms.time },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: WATER_VERT,
     fragmentShader: /* glsl */`
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       varying vec2 vUv;
       #include <common>
       #include <logdepthbuf_pars_fragment>
@@ -341,7 +338,7 @@ export function createWater(mats) {
         edge = pow(edge, 1.5);
         vec3 mistCol = vec3(0.94, 0.98, 1.0);
         float alpha = edge * mist * 0.28 * (1.0 - uv.y * 0.35);
-        gl_FragColor = vec4(mistCol, alpha);
+        gl_FragColor = vec4(mistCol * (.26+.74*uSky.x), alpha);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }
@@ -354,10 +351,10 @@ export function createWater(mats) {
 
   // 中阶撞击白沫
   const shelfFoamMat = new THREE.ShaderMaterial({
-    name: '瀑布 · 中阶撞击白沫', uniforms: { uTime: uniforms.time },
+    name: '瀑布 · 中阶撞击白沫', uniforms: { uSky: uniforms.sky, uTime: uniforms.time },
     transparent: true, depthWrite: false, vertexShader: WATER_VERT,
     fragmentShader: /* glsl */`
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       varying vec2 vUv;
       #include <common>
       #include <logdepthbuf_pars_fragment>
@@ -369,7 +366,7 @@ export function createWater(mats) {
         float core = (1.0 - smoothstep(0.0, 0.50, d)) * (0.4 + n * 0.6);
         vec3 col = mix(vec3(0.35, 0.68, 0.78), vec3(0.95, 0.98, 1.0), n * 0.8 + burst * 0.2);
         float alpha = (1.0 - smoothstep(0.1, 1.0, d)) * (0.20 + burst * 0.35 + core * 0.45);
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col * mix(vec3(.12,.23,.41),vec3(1.),uSky.x), alpha);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }
@@ -385,10 +382,10 @@ export function createWater(mats) {
   // 跌水深潭落点翻滚沸腾白沫
   const fallImpact = new THREE.Vector2(-0.065, -0.160)
   const foamMat = new THREE.ShaderMaterial({
-    name: '瀑布 · 潭底沸腾白沫', uniforms: { uTime: uniforms.time },
+    name: '瀑布 · 潭底沸腾白沫', uniforms: { uSky: uniforms.sky, uTime: uniforms.time },
     transparent: true, depthWrite: false, vertexShader: WATER_VERT,
     fragmentShader: /* glsl */`
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       varying vec2 vUv;
       #include <common>
       #include <logdepthbuf_pars_fragment>
@@ -400,22 +397,22 @@ export function createWater(mats) {
         float travelling = pow(0.5 + 0.5 * sin(d * 24.0 - uTime * 4.6), 5.0) * (1.0 - smoothstep(0.15, 0.95, d));
         float center = (1.0 - smoothstep(0.0, 0.45, d)) * (0.40 + n * 0.60);
         vec3 col = mix(vec3(0.32, 0.65, 0.75), vec3(0.94, 0.98, 1.0), n * 0.7 + travelling * 0.3);
-        float alpha = ring * (0.16 + n * 0.28 + travelling * 0.28 + center * 0.32);
-        gl_FragColor = vec4(col, alpha);
+        float alpha = ring * (0.13 + smoothstep(0.38,0.72,n)*0.61 + travelling * 0.31 + center * 0.45);
+        gl_FragColor = vec4(col * mix(vec3(.12,.23,.41),vec3(1.),uSky.x), alpha);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }
     `,
   })
-  const foam = new THREE.Mesh(new THREE.CircleGeometry(0.046, 36), foamMat)
+  const foam = new THREE.Mesh(new THREE.CircleGeometry(0.042, 36), foamMat)
   foam.rotation.x = -Math.PI / 2
-  foam.scale.set(1.0, 1.15, 1)
-  foam.position.set(fallImpact.x, 0.213, fallImpact.y)
+  foam.scale.set(0.94, 0.69, 1)
+  foam.position.set(fallImpact.x, 0.214, fallImpact.y)
   foam.renderOrder = 3
   group.add(foam)
 
   // 飞溅水雾蒸腾粒子
-  const SPRAY_COUNT = 36
+  const SPRAY_COUNT = 174
   const sprayPositions = new Float32Array(SPRAY_COUNT * 3)
   const spraySeeds = Array.from({ length: SPRAY_COUNT }, (_, i) => ({
     isShelf: i % 3 === 0,
@@ -426,8 +423,8 @@ export function createWater(mats) {
   const sprayGeo = new THREE.BufferGeometry()
   sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3))
   const sprayMat = new THREE.PointsMaterial({
-    name: '瀑布 · 弥散水雾', color: '#E4F4F8', size: 0.006,
-    map: mats.snowflake.map, transparent: true, opacity: 0.45,
+    name: '瀑布 · 弥散水雾', color: '#E4F4F8', size: 0.0052,
+    map: mats.smoke.map, transparent: true, opacity: 0.76,
     depthWrite: false, alphaTest: 0.025, sizeAttenuation: true,
   })
   const spray = new THREE.Points(sprayGeo, sprayMat)
@@ -438,14 +435,14 @@ export function createWater(mats) {
   function updateSpray(t) {
     for (let i = 0; i < SPRAY_COUNT; i++) {
       const seed = spraySeeds[i]
-      const phase = (seed.phase + t * 0.75) % 1
-      const radius = phase * 0.026 * seed.energy
+      const phase = (seed.phase + t * (1.4 + seed.energy*0.65)) % 1
+      const radius = phase * 0.041 * seed.energy
       const cx = seed.isShelf ? -0.064 : fallImpact.x
       const cy = seed.isShelf ? 0.266 : 0.214
       const cz = seed.isShelf ? -0.230 : fallImpact.y
       sprayPositions[i * 3] = cx + Math.cos(seed.angle) * radius
-      sprayPositions[i * 3 + 1] = cy + 0.003 + Math.sin(phase * Math.PI) * 0.020 * seed.energy
-      sprayPositions[i * 3 + 2] = cz + Math.sin(seed.angle) * radius * 0.70
+      sprayPositions[i * 3 + 1] = cy + 0.003 + phase*(1-phase)*0.078*seed.energy
+      sprayPositions[i * 3 + 2] = cz + Math.sin(seed.angle)*radius*0.61 + phase*0.018
     }
     sprayGeo.attributes.position.needsUpdate = true
   }
@@ -483,7 +480,7 @@ export function createWater(mats) {
     // 从峡谷窄流 (0.034m) 顺滑舒展至河口宽阔水面 (~0.105m)
     const estuaryT = Math.max(0, (t - 0.48) / 0.52)
     const fanMultiplier = 1.0 + Math.pow(estuaryT, 1.6) * 2.1
-    const half = riverHalfWidthAt(c.z) * 1.02 * fanMultiplier
+    const half = (riverHalfWidthAt(c.z) + 0.013) * fanMultiplier
 
     // 水面高程平滑无缝收敛至湖面标高 LAKE.level
     const rawWaterY = riverLevelAt(c.x, c.z)
@@ -495,7 +492,7 @@ export function createWater(mats) {
 
       // 真实河口抛物线圆润水舌 (Parabolic Curved Tongue Lip)：彻底告别横截面直切方方正正的硬边！
       // 中心水流向前拱出舒展，两侧平顺贴合两岸
-      const centerForward = (1.0 - offset * offset) * (0.008 + estuaryT * 0.038)
+      const centerForward = (1.0 - offset * offset) * (0.001 + estuaryT * 0.017)
       // 河流微下沉张力弧在进入湖泊时自然舒平为平展镜面
       const centerDip = (1.0 - offset * offset) * 0.0008 * (1.0 - estuaryT)
 
@@ -527,9 +524,9 @@ export function createWater(mats) {
   riverMat.name = '河流 · 清澈峡谷流水与河口'
   riverMat.color.copy(mats.lakeWater.color)
   riverMat.opacity = 0.35
-  riverMat.roughness = 0.015
+  riverMat.roughness = 0.23
   riverMat.metalness = 0.0
-  riverMat.clearcoat = 1.0
+  riverMat.clearcoat = 0.085
   riverMat.clearcoatRoughness = 0.02
   riverMat.ior = 1.333
   riverMat.normalMap = mats.lakeWater.normalMap
@@ -538,12 +535,12 @@ export function createWater(mats) {
   riverMat.depthWrite = false
   riverMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uTime: uniforms.time, uWind: uniforms.wind, uRipples: uniforms.ripples,
+      uSky: uniforms.sky, uTime: uniforms.time, uWind: uniforms.wind, uRipples: uniforms.ripples,
       uWaterNormal: { value: mats.lakeWater.normalMap },
       uFallImpact: { value: fallImpact },
     })
     shader.vertexShader = `
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       uniform float uWind;
       attribute vec2 aFlow;
       attribute vec2 aProg;
@@ -565,7 +562,7 @@ export function createWater(mats) {
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
       #include <common>
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       uniform float uWind;
       uniform sampler2D uWaterNormal;
       uniform vec2 uFallImpact;
@@ -597,7 +594,7 @@ export function createWater(mats) {
 
       // 上游急流白水随水流向下游平缓过渡淡出
       float rapidsDamp = 1.0 - smoothstep(0.40, 0.80, t);
-      float whiteWater = (smoothstep(0.66, 0.88, streak) * 0.22 + bankFoam * 0.30 + impact * 0.50) * rapidsDamp
+      float whiteWater = (smoothstep(0.58, 0.81, streak) * 0.42 + bankFoam * 0.62 + impact * 0.50) * rapidsDamp
         + rippleFoam * 0.50;
 
       // 河口三角洲汇流微澜与柔白汇水环 (Estuary Confluence Flow)
@@ -606,19 +603,23 @@ export function createWater(mats) {
       float mouthFoam = mouthWave * 0.20;
 
       // 严格对标 lakeWater 的湖水色彩基调（浅水清透翡翠青 -> 深邃湖水海蓝宝石）
-      vec3 shallowWater = vec3(0.14, 0.76, 0.86);
-      vec3 deepWater = vec3(0.04, 0.42, 0.56);
+      vec3 shallowWater = vec3(0.078, 0.64, 0.54);
+      vec3 deepWater = vec3(0.016, 0.33, 0.39);
       float lakeBlend = smoothstep(0.42, 0.90, t);
       vec3 waterTint = mix(shallowWater, deepWater, lakeBlend * 0.65);
 
       // 与 lakeWater 相同的 0.18 漫射强度系数，达到无缝色彩融合
-      diffuseColor.rgb = waterTint * 0.18;
+      diffuseColor.rgb = waterTint * (0.32 + n*0.25);
       diffuseColor.rgb += vec3(0.92, 0.98, 1.0) * (clamp(whiteWater, 0.0, 0.68) + mouthFoam);
 
       // 真实无缝羽化融合 (Seamless Alpha Dissolve into Lake Basin)：
       // 在河口处平缓过渡为完全透明，使河流几何体在汇入湖面时完全隐形并被湖水与湖底焦散自然承接
       float alphaFade = 1.0 - smoothstep(0.68, 0.98, t);
-      float baseAlpha = mix(0.35, 0.26, lakeBlend);
+      float baseAlpha = mix(0.56, 0.42, lakeBlend);
+      float eddy = smoothstep(0.55,0.77,fbm(vec2(vRiverUV.x*12.+n*2.,flow*2.)));
+      float rippleEdge = exp(-abs(t-0.216)*42.)*(0.35+0.65*eddy);
+      diffuseColor.rgb += vec3(.52,.75,.78)*(rippleEdge+streak*bankFoam);
+      baseAlpha += rippleEdge*.23;
       diffuseColor.a = baseAlpha * alphaFade + clamp(whiteWater, 0.0, 0.68) * 0.30 * alphaFade + mouthFoam * 0.25;
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
@@ -648,7 +649,12 @@ export function createWater(mats) {
       float cosT = max(0.0, dot(worldNormal, viewDir));
       float fresnel = 0.0204 + 0.9796 * pow(1.0 - cosT, 5.0);
       vec3 reflSky = mix(vec3(0.90, 0.94, 0.98), vec3(0.26, 0.60, 0.86), clamp(reflDir.y * 1.5, 0.0, 1.0));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, fresnel * 0.75);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, fresnel * 0.58);
+      float run = vRiverUV.y - uTime*.68;
+      float current = fbm(vec2(vRiverUV.x*24.+2.*n,run*2.8));
+      float flecks = smoothstep(.63,.83,current)*smoothstep(.45,.69,streak);
+      gl_FragColor.rgb += vec3(.44,.59,.57)*flecks;
+      gl_FragColor.rgb*=mix(vec3(.18,.32,.54),vec3(1.),uSky.x);
     `)
   }
   riverMat.customProgramCacheKey = () => 'terrarium-river-estuary-v1'
@@ -661,7 +667,7 @@ export function createWater(mats) {
   // 椭圆形深潭水面，完全填满水潭石槽，承接瀑布飞坠并顺流汇入下游沟渠
   const POOL_SEG = 36, POOL_RINGS = 8
   const poolCenter = new THREE.Vector2(-0.065, -0.160)
-  const poolRx = 0.046, poolRz = 0.042
+  const poolRx = 0.038, poolRz = 0.027
   const ppPos = [poolCenter.x, 0.2125, poolCenter.y], ppUv = [0.5, 0.5], ppFlow = [0, 1], ppProg = [0, 0], ppIdx = []
   for (let r = 1; r <= POOL_RINGS; r++) {
     const radius = r / POOL_RINGS
@@ -703,7 +709,7 @@ export function createWater(mats) {
     const tx = tan.x / length, tz = tan.z / length
     const nx = -tz, nz = tx
     const half = THREE.MathUtils.lerp(0.007, 0.018, t)
-    const waterY = headwaterLevelAt(c.x, c.z)
+    const waterY = headwaterLevelAt(c.x, c.z) - 0.029*(1-THREE.MathUtils.smoothstep(t,0.63,1))
     for (let j = 0; j <= CROSS; j++) {
       const u = j / CROSS, offset = (u - 0.5) * 2
       hPos.push(c.x + nx * half * offset, waterY, c.z + nz * half * offset)
@@ -727,30 +733,28 @@ export function createWater(mats) {
   headwater.name = '山涧上游'
   headwater.renderOrder = 2
   group.add(headwater)
+  const crown = new THREE.Mesh(new THREE.CircleGeometry(0.022,32),foamMat)
+  crown.position.set(-0.065,0.365,-0.340)
+  crown.rotation.x = -Math.PI/2
+  crown.renderOrder = 4
+  group.add(crown)
 
   // ---- 5. 湖面几何体 ----
-  const LAKE_ARC = 128, LAKE_RINGS = 24
-  const theta = Math.asin((LAKE.front - LAKE.z) / LAKE.rz)
-  const startAngle = Math.PI - theta, endAngle = Math.PI * 2 + theta
-  const lPos = [0, 0, 0], lUv = [0.5, 0.5], lIdx = []
-  for (let ring = 1; ring <= LAKE_RINGS; ring++) {
-    const radius = ring / LAKE_RINGS
-    for (let j = 0; j <= LAKE_ARC; j++) {
-      const angle = THREE.MathUtils.lerp(startAngle, endAngle, j / LAKE_ARC)
-      const x = Math.cos(angle) * LAKE.rx * radius
-      const z = Math.sin(angle) * LAKE.rz * radius
-      lPos.push(x, 0, z)
-      lUv.push(x / (LAKE.rx * 2) + 0.5, z / (LAKE.rz * 2) + 0.5)
-      if (ring === 1 && j < LAKE_ARC) lIdx.push(0, 1 + j + 1, 1 + j)
-      if (ring > 1 && j < LAKE_ARC) {
-        const inner = 1 + (ring - 2) * (LAKE_ARC + 1) + j
-        const outer = 1 + (ring - 1) * (LAKE_ARC + 1) + j
-        lIdx.push(inner, outer + 1, outer, inner, inner + 1, outer + 1)
-      }
+  // Use a continuous grid through the front cutaway. A single triangle
+  // across this section opens visible cracks once wave displacement is on.
+  const cols=128, rows=100
+  const lPos=[],lUv=[],lIdx=[]
+  for(let row=0;row<=rows;row++) {
+    const z=THREE.MathUtils.lerp(-LAKE.rz,LAKE.front-LAKE.z,row/rows)
+    const half=LAKE.rx*Math.sqrt(Math.max(0,1-(z/LAKE.rz)**2))
+    for(let col=0;col<=cols;col++) {
+      const x=half*(2*col/cols-1)
+      lPos.push(x,0,z)
+      lUv.push(x/(2*LAKE.rx)+.5,z/(2*LAKE.rz)+.5)
+      const i=row*(cols+1)+col
+      if(row<rows && col<cols) lIdx.push(i,i+cols+1,i+1,i+1,i+cols+1,i+cols+2)
     }
   }
-  const lastRingStart = 1 + (LAKE_RINGS - 1) * (LAKE_ARC + 1)
-  lIdx.push(0, lastRingStart, lastRingStart + LAKE_ARC)
   const lakeGeo = new THREE.BufferGeometry()
   lakeGeo.setAttribute('position', new THREE.Float32BufferAttribute(lPos, 3))
   lakeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lUv, 2))
@@ -773,13 +777,14 @@ export function createWater(mats) {
   bed.position.set(LAKE.x, LAKE.bed, LAKE.z)
   bed.name = '湖底'
   mats.lakeBed.onBeforeCompile = (shader) => {
+    shader.uniforms.uSky=uniforms.sky
     shader.uniforms.uTime = uniforms.time
     shader.vertexShader = `varying vec3 vBedWorld;\n` + shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       vBedWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
     `)
-    shader.fragmentShader = `uniform float uTime;\nvarying vec3 vBedWorld;\n` + shader.fragmentShader
+    shader.fragmentShader = `uniform vec4 uSky; uniform float uTime;\nvarying vec3 vBedWorld;\n` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `
       #include <dithering_fragment>
       vec2 cp = vBedWorld.xz * 38.0;
@@ -792,7 +797,8 @@ export function createWater(mats) {
       float cc3 = sin(cuv3.x + sin(cuv3.y * 1.58)) * sin(cuv3.y + sin(cuv3.x * 1.52));
       float caustic = pow(max(0.0, 0.38 + 0.62 * (cc1 * 0.48 + cc2 * 0.32 + cc3 * 0.20)), 4.8) * 4.2;
       vec3 causticCol = vec3(0.55, 0.98, 1.0) * caustic;
-      gl_FragColor.rgb += causticCol * 0.95;
+      gl_FragColor.rgb += causticCol * 0.18;
+      gl_FragColor.rgb*=mix(vec3(.18,.32,.54),vec3(1.),uSky.x);
     `)
   }
   mats.lakeBed.needsUpdate = true
@@ -828,19 +834,19 @@ export function createWater(mats) {
 
   const frontWaterMat = new THREE.ShaderMaterial({
     name: '湖体 · 前缘水下透光剖面',
-    uniforms: { uTime: uniforms.time },
+    uniforms: { uSky: uniforms.sky, uTime: uniforms.time },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: WATER_VERT,
     fragmentShader: /* glsl */`
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       varying vec2 vUv;
       #include <common>
       #include <logdepthbuf_pars_fragment>
       ${NOISE}
       void main() {
         vec2 uv = vUv;
-        vec3 surfaceWater = vec3(0.18, 0.74, 0.88);
-        vec3 deepWater = vec3(0.04, 0.28, 0.40);
+        vec3 surfaceWater = vec3(0.035, 0.74, 0.65);
+        vec3 deepWater = vec3(0.007, 0.12, 0.19);
         vec3 baseCol = mix(deepWater, surfaceWater, pow(uv.y, 0.75));
 
         // 斜向太阳光束 (God Rays)
@@ -851,13 +857,13 @@ export function createWater(mats) {
 
         float sparkle = pow(fbm(vec2(uv.x * 24.0, uv.y * 18.0 - uTime * 0.25)), 4.0) * 1.2;
         vec3 beamCol = vec3(0.65, 0.98, 1.0);
-        vec3 col = baseCol * 0.40 + beamCol * (caustics * 0.65 + sparkle * 0.20);
+        vec3 col = baseCol * 0.67 + beamCol * (caustics * 0.22 + sparkle * 0.09);
 
         float topGlint = smoothstep(0.95, 1.0, uv.y) * 0.55;
         col += vec3(0.92, 1.0, 1.0) * topGlint;
 
-        float alpha = 0.16 + caustics * 0.26 + topGlint * 0.35;
-        gl_FragColor = vec4(col, alpha);
+        float alpha = 0.56 + caustics * 0.16 + topGlint * 0.35;
+        gl_FragColor = vec4(col * mix(vec3(.12,.23,.41),vec3(1.),uSky.x), alpha);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }
@@ -875,8 +881,8 @@ export function createWater(mats) {
   // ---- 8. 物理水体着色器（参考 evanw/webgl-water 天光云影与山峦动态倒影、双频钻石高光闪耀、光线水深吸收折射） ----
   mats.lakeWater.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uTime: uniforms.time, uWind: uniforms.wind, uRipples: uniforms.ripples,
-      uRain: uniforms.rain,
+      uSky: uniforms.sky, uTime: uniforms.time, uWind: uniforms.wind, uRipples: uniforms.ripples,
+      uRain: uniforms.rain, uMoon:uniforms.moon,uSolar: { value: sun.position },
       uWaterNormal: { value: mats.lakeWater.normalMap },
       uWaveField: { value: waterField.texture },
       uLakeSize: { value: new THREE.Vector2(LAKE.rx * 2, LAKE.rz * 2) },
@@ -897,9 +903,10 @@ export function createWater(mats) {
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
       #include <common>
-      uniform float uTime;
+      uniform vec4 uSky; uniform float uTime;
       uniform float uWind;
       uniform float uRain;
+      uniform vec3 uSolar,uMoon;
       uniform sampler2D uWaterNormal;
       uniform sampler2D uWaveField;
       uniform vec2 uInlet;
@@ -925,14 +932,14 @@ export function createWater(mats) {
       float inletFoam = inletRing * smoothstep(0.16, 0.0, inletD) * 0.55;
 
       // 真实高山清冽湖泊水色：浅水透澈碧绿 -> 深水深邃海蓝
-      vec3 shallowWater = vec3(0.20, 0.86, 0.92);
-      vec3 deepWater = vec3(0.06, 0.52, 0.68);
+      vec3 shallowWater = vec3(0.16, 0.94, 0.74);
+      vec3 deepWater = vec3(0.016, 0.29, 0.41);
       float depthBlend = smoothstep(0.12, 0.85, 1.0 - lakeRadius);
       vec3 waterTint = mix(shallowWater, deepWater, depthBlend);
 
-      diffuseColor.rgb = waterTint * 0.42;
+      diffuseColor.rgb = waterTint * 0.62;
       diffuseColor.rgb += vec3(0.95, 0.99, 1.0) * (shoreFoam * 0.32 + inletFoam * 0.65);
-      diffuseColor.a = 0.32;
+      diffuseColor.a = 0.32 + shoreFoam * 0.28;
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
@@ -948,15 +955,13 @@ export function createWater(mats) {
       vec2 waterSlope = (n0 * 0.09 + n1 * 0.06) * (0.7 + uWind * 0.9)
         + (rip1 + rip2 * 0.7) * 0.038
         + rippleSlope * 0.5 + simulationSlope * 0.75 + inletSlope;
-      if (uRain > 0.01) {
-        float rainPatter = sin(wxz.x * 190.0 + uTime * 28.0) * cos(wxz.y * 190.0 - uTime * 24.0) * 0.018 * uRain;
-        waterSlope += vec2(rainPatter, rainPatter);
-      }
+      // The same simulated impulses move the hull and refract the sky.
+      waterSlope += simulationSlope * uRain * .26;
       normal = normalize(mat3(viewMatrix) * normalize(vec3(-waterSlope.x, 1.0, -waterSlope.y)));
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `
       #include <dithering_fragment>
-      vec3 lightDir = normalize(vec3(-0.65, 1.35, 0.60));
+      vec3 lightDir = normalize(uSolar - vWaterWorld);
       vec3 viewDir = normalize(cameraPosition - vWaterWorld);
       vec3 halfDir = normalize(lightDir + viewDir);
       vec3 worldNormal = normalize(vec3(-waterSlope.x, 1.0, -waterSlope.y));
@@ -980,12 +985,34 @@ export function createWater(mats) {
       reflSky = mix(reflSky, vec3(1.0, 1.0, 1.0), smoothstep(0.46, 0.76, cloudCoord) * 0.72);
 
       // 倒影远山与苍松：向后方山体方向的深邃暗绿倒影
-      float mtnDist = smoothstep(0.0, 0.32, -reflDir.z) * smoothstep(0.68, 0.02, reflDir.y);
-      vec3 mtnReflCol = vec3(0.08, 0.15, 0.11); // 山峦苍翠暗影
+      float mtnDist = smoothstep(0.0, 0.32, -reflDir.z) * (1.0 - smoothstep(0.02, 0.68, reflDir.y));
+      vec3 mtnReflCol = vec3(0.05, 0.25, 0.24); // 山峦苍翠暗影
       vec3 finalReflection = mix(reflSky, mtnReflCol, mtnDist * 0.85);
 
       // 菲涅尔漫射与镜面反射混合
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, finalReflection, fresnel * 0.82);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, finalReflection, fresnel * 0.68);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.18,.32,.39) + reflSky*.16, .32*uRain);
+      // Broken ribbons of reflected sky along the moving wave crests.
+      vec2 crestUV = wxz * vec2(16., 76.) + vec2(uTime * 0.28, -uTime * 0.72);
+      float crest = fbm(crestUV + waterSlope * 1.7);
+      float sparkle = smoothstep(0.72,0.89,crest) * (1.0 - shore);
+      gl_FragColor.rgb += vec3(0.67,0.91,0.94) * sparkle * 0.36;
+      gl_FragColor.rgb += vec3(0.01,0.08,0.06) * (1.0-depthBlend);
+      // Project a broken path of light down the lake from the distant source.
+      vec2 toEye=normalize(cameraPosition.xz-vec2(.25,.36)+vec2(.0001));
+      vec2 across=vec2(toEye.y,-toEye.x);
+      float source=mix(uMoon.x,uSky.w,uSky.z);
+      vec2 delta=wxz-vec2(.25,.36);
+      float jitter=(crest-.5)*.082+waterSlope.x*.053;
+      float lateral=dot(delta,across)-(source-.25)*(.34-.61*dot(delta,toEye))+jitter;
+      float stripe=exp(-lateral*lateral*470.);
+      float shards=fbm(wxz*vec2(26.,178.)+vec2(.45,-.95)*uTime+waterSlope*.72);
+      float path=(.19+smoothstep(.51,.79,shards)*2.3)*stripe+.085*exp(-lateral*lateral*65.);
+      float facing=smoothstep(-.15,.55,dot(toEye,normalize(vec2(.25-source,.91))));
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.024,.093,.185)+min(gl_FragColor.rgb,vec3(.72))*.26,1.-uSky.x);
+      gl_FragColor.a=clamp(gl_FragColor.a+stripe*uSky.y*.29,0.,1.);
+      gl_FragColor.rgb+=path*facing*(1.-shore)*(vec3(.44,.78,1.15)*uSky.y+vec3(1.,.49,.21)*uSky.z);
+
     `)
   }
   mats.lakeWater.customProgramCacheKey = () => 'terrarium-water-webgl-water-11'
@@ -1002,68 +1029,111 @@ export function createWater(mats) {
   const endA = heightAt(bx - acrossX * 0.034, bz - acrossZ * 0.034)
   const endB = heightAt(bx + acrossX * 0.034, bz + acrossZ * 0.034)
   const by = Math.max(endA, endB, riverLevelAt(bx, bz) + 0.012) + 0.001
-  const plankGeos = []
-  for (let i = 0; i < 9; i++) {
-    const g = new THREE.BoxGeometry(0.008, 0.0035, 0.038)
-    g.translate((i - 4) * 0.0075, Math.sin((i / 8) * Math.PI) * 0.004, 0)
-    plankGeos.push(g)
+  // A cambered crossing with separate stringers, dowels and rope rails.
+  const randomBank = rng(355)
+  const boards=[], iron=[], ropes=[]
+  function addPart(parts,g,x,y,z,hex) {
+    const tone=new THREE.Color(hex)
+    const attr=new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3)
+    for(let i=0;i<attr.count;i++) attr.setXYZ(i,tone.r,tone.g,tone.b)
+    g.setAttribute('color',attr)
+    g.translate(x,y,z)
+    parts.push(g)
   }
-  for (const side of [-1, 1]) {
-    const rail = new THREE.BoxGeometry(0.068, 0.003, 0.003)
-    rail.translate(0, 0.017, side * 0.017)
-    plankGeos.push(rail)
-    for (const px of [-0.028, 0, 0.028]) {
-      // 桥桩深插入两岸地质泥土中，告别悬空错觉
-      const post = new THREE.BoxGeometry(0.0032, 0.038, 0.0032)
-      post.translate(px, 0.001, side * 0.017)
-      plankGeos.push(post)
-    }
-    // 两端石基墩 (Stone Abutments)
-    for (const px of [-0.028, 0.028]) {
-      const stoneFoot = new THREE.BoxGeometry(0.007, 0.016, 0.007)
-      stoneFoot.translate(px, -0.010, side * 0.017)
-      plankGeos.push(stoneFoot)
+  function assemble(parent,parts,name,roughness) {
+    const mesh=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({vertexColors:true,roughness}))
+    mesh.name=name
+    mesh.castShadow=mesh.receiveShadow=true
+    parent.add(mesh)
+  }
+  const arch=x=>0.0045*(1-(x/0.05)**2)
+  for(let i=-7;i<=7;i++) {
+    const x=i*0.0068
+    const plank=new THREE.BoxGeometry(0.00645,0.0026,0.037+randomBank()*0.002)
+    plank.rotateZ(-3.6*x)
+    addPart(boards,plank,x,arch(x),0,['#ad7545','#99633a','#c08b57','#a16e45'][(i+8)%4])
+    for(const side of [-1,1]) addPart(iron,new THREE.CylinderGeometry(0.00054,0.00054,0.0005,7),x,arch(x)+0.00134,side*0.012,'#43372e')
+  }
+  for(const side of [-1,1]) {
+    const z=side*0.016
+    const beam=[]
+    for(let i=-5;i<=5;i++) beam.push(new THREE.Vector3(i*0.01,arch(i*0.01)-0.003,z*0.77))
+    addPart(boards,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(beam),20,0.0022,7),0,0,0,'#663c21')
+    for(let i=-2;i<=2;i++) {
+      const x=i*0.023, y=arch(x)+0.018
+      addPart(boards,new THREE.CylinderGeometry(0.0018,0.0023,0.052,9),x,y-0.023,z,'#895732')
+      for(let k=0;k<3;k++) {
+        const loop=new THREE.TorusGeometry(0.00195,0.00039,5,10)
+        loop.rotateX(Math.PI/2)
+        addPart(ropes,loop,x,y-0.0008+k*0.0008,z,'#d8b27b')
+      }
+      if(i===2) continue
+      const points=[new THREE.Vector3(x,y,z),new THREE.Vector3(x+0.0115,arch(x+0.0115)+0.014,z),new THREE.Vector3(x+0.023,arch(x+0.023)+0.018,z)]
+      addPart(ropes,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),12,0.00077,6),0,0,0,'#bc9861')
     }
   }
-  const bridgeGeo = mergeGeometries(plankGeos)
-  metricUV(bridgeGeo, 0.2, { along: 'x' })
-  const bridgeMesh = new THREE.Mesh(bridgeGeo, mats.cabinRoof)
-  bridgeMesh.castShadow = true
-  bridgeMesh.receiveShadow = true
-  bridge.add(bridgeMesh)
-  bridge.position.set(bx, by, bz)
-  bridge.rotation.y = axisAngle
+  for(const side of [-1,1]) {
+    const abutment=new THREE.BoxGeometry(.012,.022,.041)
+    addPart(boards,abutment,side*.046,-.012,0,'#646057')
+  }
+  assemble(bridge,boards,'木桥 · 桥板与承梁',0.76)
+  assemble(bridge,iron,'桥钉',0.4)
+  assemble(bridge,ropes,'麻绳扶手',0.92)
+  bridge.position.set(bx,by-0.003,bz)
+  bridge.rotation.y=axisAngle
   group.add(bridge)
 
-  // ---- 10. 溪流踏水石（图二标志性视觉：在溪流浅滩处错落横跨的天然扁圆踏石）----
-  const stoneGeos = []
-  const stoneSpots = [
-    [-0.015, -0.035, 0.016, 0.013],
-    [0.005, -0.015, 0.018, 0.014],
-    [0.025, 0.005, 0.017, 0.013],
-    [0.045, 0.025, 0.015, 0.012],
-  ]
-  for (const [sx, sz, rx, rz] of stoneSpots) {
-    const sy = riverLevelAt(sx, sz) + 0.003
-    const sGeo = new THREE.CylinderGeometry(rx, rx * 1.15, 0.012, 12)
-    sGeo.scale(1, 0.75, rz / rx)
-    sGeo.translate(sx, sy, sz)
-    stoneGeos.push(sGeo)
+  // Irregular cobbles intersect the bed, including the submerged parts.
+  const cobbles=[]
+  function pebble(x,y,z,r,h,depth,colors) {
+    const g=new THREE.IcosahedronGeometry(1,1)
+    const p=g.attributes.position
+    for(let j=0;j<p.count;j++) {
+      const a=p.getX(j), b=p.getY(j), c=p.getZ(j)
+      const q=1+0.12*Math.sin(4*a+2*c)*Math.cos(3*b)
+      p.setXYZ(j,a*r*q,b*h*q,c*depth*q)
+    }
+    g.computeVertexNormals()
+    g.rotateY(randomBank()*6.28)
+    addPart(cobbles,g,x,y,z,colors[Math.floor(randomBank()*colors.length)])
   }
-  const steppingStonesMesh = new THREE.Mesh(mergeGeometries(stoneGeos), mats.stone)
-  steppingStonesMesh.name = '溪流踏水石'
-  steppingStonesMesh.castShadow = true
-  steppingStonesMesh.receiveShadow = true
-  group.add(steppingStonesMesh)
+  const wet=['#475756','#69726c','#70675a','#48555a','#a5997f']
+  for(let i=0;i<510;i++) {
+    const t=0.02+randomBank()*0.685
+    const center=curve.getPoint(t), dir=curve.getTangent(t)
+    const width=riverHalfWidthAt(center.z)
+    const offset=(randomBank()<0.5?-1:1)*(width+0.003+randomBank()*0.021)
+    const x=center.x-dir.z*offset,z=center.z+dir.x*offset
+    const r=0.0015+randomBank()**3*0.0076
+    pebble(x,heightAt(x,z)-r*0.16,z,r,r*0.78,r*0.85,wet)
+  }
+  for(let i=0;i<4;i++) {
+    const t=0.205+i*0.012,c=curve.getPoint(t),d=curve.getTangent(t),off=(i-1.5)*0.013
+    pebble(c.x-d.z*off,c.y-0.006,c.z+d.x*off,0.008,0.011,0.009,wet)
+  }
+  // Stones sit in the plunge pool rather than on the vertical faces.
+  for(const side of [-1,1]) {
+    for(let j=0;j<13;j++) {
+      const z=-0.165+randomBank()*0.041
+      const x=-0.065+side*(0.025+randomBank()*0.018)
+      const r=0.004+randomBank()*0.008
+      pebble(x,Math.min(0.214,heightAt(x,z)),z,r,r*0.93,r,wet)
+    }
+    const footX = bx+acrossX*side*0.046, footZ = bz+acrossZ*side*0.046
+    for(let j=-2;j<=2;j++) {
+      pebble(footX+acrossZ*j*0.009,by-0.012,footZ-acrossX*j*0.009,0.009,0.008,0.011,wet)
+    }
+  }
+  assemble(group,cobbles,'溪岸 · 湿石与汀步',0.65)
 
   // ---- 11. 湖畔天然原木系缆桩与水边滩头叠石（完全去掉人工木码头，回归纯天然质朴湖岸）----
   const stakeX = 0.075, stakeZ = 0.368
-  const stakeY = heightAt(stakeX, stakeZ)
-  const mooringStakeGeo = new THREE.CylinderGeometry(0.0035, 0.0042, 0.024, 7)
-  mooringStakeGeo.rotateZ(0.12)
-  mooringStakeGeo.rotateX(-0.08)
-  mooringStakeGeo.translate(stakeX, stakeY + 0.009, stakeZ)
-  const mooringStake = new THREE.Mesh(mooringStakeGeo, mats.cabinRoof)
+  const stakeY = LAKE.level - 0.006
+  const mooringStakeGeo = new THREE.CylinderGeometry(0.0035, 0.0042, 0.094, 12)
+  mooringStakeGeo.rotateZ(0.03)
+  mooringStakeGeo.rotateX(-0.018)
+  mooringStakeGeo.translate(stakeX, stakeY - 0.026, stakeZ)
+  const mooringStake = new THREE.Mesh(mooringStakeGeo, mats.boatWood)
   mooringStake.castShadow = true
   mooringStake.receiveShadow = true
   group.add(mooringStake)
@@ -1080,261 +1150,10 @@ export function createWater(mats) {
     sGeo.translate(sx, heightAt(sx, sz) + sh * 0.25, sz)
     shoreStoneGeos.push(sGeo)
   }
-  const shoreStonesMesh = new THREE.Mesh(mergeGeometries(shoreStoneGeos), mats.stone)
+  const shoreStonesMesh = new THREE.Mesh(mergeGeometries(shoreStoneGeos), mats.rock)
   shoreStonesMesh.castShadow = true
   shoreStonesMesh.receiveShadow = true
   group.add(shoreStonesMesh)
-
-  // ---- 12. 经典手作原木手划木舟（Dory/Rowboat，含凹陷船舱、横座板、双木桨与系缆）----
-  const boatGroup = new THREE.Group()
-  boatGroup.name = '湖面小木舟'
-  const boatHullGeos = [], boatRibGeos = [], boatOarGeos = [], boatIronGeos = []
-
-  const BL = 0.078, BW = 0.032, BH = 0.015
-  // 1. 船底弧板与龙骨
-  const keel = new THREE.BoxGeometry(BL, 0.004, 0.005)
-  keel.translate(0, -0.004, 0)
-  boatHullGeos.push(keel)
-
-  // 船底板（前窄中宽后收拢）
-  const bottomPlank = new THREE.BoxGeometry(BL * 0.90, 0.003, BW * 0.65)
-  bottomPlank.translate(0, -0.002, 0)
-  boatHullGeos.push(bottomPlank)
-
-  // 2. 左右两侧带外倾弧度的搭接舷板 (Flared Gunwale Strakes)
-  const numStrakes = 4
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < numStrakes; k++) {
-      const sy = (k + 0.5) * (BH / numStrakes)
-      const sw = BW * (0.35 + (k / numStrakes) * 0.65)
-      const strake = new THREE.BoxGeometry(BL * (0.96 - k * 0.04), BH / numStrakes + 0.001, 0.0022)
-      strake.rotateX(side * 0.22)
-      strake.translate(0, sy, side * (sw / 2))
-      boatHullGeos.push(strake)
-    }
-  }
-
-  // 3. 尖削上翘的船首柱 (Bow Cutwater Stem)
-  const bowStem = new THREE.BoxGeometry(0.004, BH * 1.35, 0.004)
-  bowStem.rotateZ(-0.35)
-  bowStem.translate(BL / 2 + 0.002, BH * 0.55, 0)
-  boatHullGeos.push(bowStem)
-
-  // 4. 船尾后视平板 (Flat Transom Stern)
-  const transom = new THREE.BoxGeometry(0.003, BH * 1.05, BW * 0.82)
-  transom.rotateZ(0.18)
-  transom.translate(-BL / 2 + 0.001, BH * 0.50, 0)
-  boatHullGeos.push(transom)
-
-  // 5. 船舱内三道横座板 (Thwarts: 船首三角板、中席划桨座、船尾座)
-  const bowThwart = new THREE.BoxGeometry(0.014, 0.003, BW * 0.42)
-  bowThwart.translate(BL * 0.32, BH * 0.62, 0)
-  boatRibGeos.push(bowThwart)
-  const midThwart = new THREE.BoxGeometry(0.012, 0.003, BW * 0.86)
-  midThwart.translate(0.002, BH * 0.50, 0)
-  boatRibGeos.push(midThwart)
-  const sternThwart = new THREE.BoxGeometry(0.013, 0.003, BW * 0.68)
-  sternThwart.translate(-BL * 0.34, BH * 0.60, 0)
-  boatRibGeos.push(sternThwart)
-
-  // 舱内肋骨加强肋 (Internal Ribs)
-  for (const rx of [-BL * 0.18, BL * 0.18]) {
-    const rib = new THREE.BoxGeometry(0.003, BH * 0.70, BW * 0.80)
-    rib.translate(rx, BH * 0.35, 0)
-    boatRibGeos.push(rib)
-  }
-
-  // 6. 左右两侧铸铁桨叉 (Rowlocks / Oarlocks)
-  for (const side of [-1, 1]) {
-    const lock = new THREE.CylinderGeometry(0.0012, 0.0012, 0.006, 6)
-    lock.translate(0.002, BH + 0.003, side * (BW * 0.50 + 0.001))
-    boatIronGeos.push(lock)
-  }
-
-  // 7. 两支精雕木质船桨 (Carved Wooden Oars)
-  const oar1Shaft = new THREE.CylinderGeometry(0.0012, 0.0012, 0.056, 6)
-  oar1Shaft.rotateZ(0.75)
-  oar1Shaft.rotateX(0.25)
-  oar1Shaft.translate(-0.008, BH * 0.75, -BW * 0.45)
-  boatOarGeos.push(oar1Shaft)
-  const oar1Blade = new THREE.BoxGeometry(0.015, 0.0015, 0.006)
-  oar1Blade.rotateZ(0.75)
-  oar1Blade.rotateX(0.25)
-  oar1Blade.translate(-0.026, BH * 0.48, -BW * 0.55)
-  boatOarGeos.push(oar1Blade)
-
-  const oar2Shaft = new THREE.CylinderGeometry(0.0012, 0.0012, 0.054, 6)
-  oar2Shaft.rotateZ(1.57)
-  oar2Shaft.rotateY(0.18)
-  oar2Shaft.translate(-0.005, BH * 0.65, BW * 0.18)
-  boatOarGeos.push(oar2Shaft)
-  const oar2Blade = new THREE.BoxGeometry(0.015, 0.0015, 0.006)
-  oar2Blade.rotateZ(1.57)
-  oar2Blade.rotateY(0.18)
-  oar2Blade.translate(-0.028, BH * 0.65, BW * 0.22)
-  boatOarGeos.push(oar2Blade)
-
-  // 船艏铁环 (Bow Mooring Eyelet)
-  const eyelet = new THREE.TorusGeometry(0.0025, 0.0008, 6, 12)
-  eyelet.rotateY(Math.PI / 2)
-  eyelet.translate(BL / 2 + 0.006, BH * 0.55, 0)
-  boatIronGeos.push(eyelet)
-
-  const boatHullMesh = new THREE.Mesh(mergeGeometries(boatHullGeos), mats.boatWood)
-  boatHullMesh.castShadow = true
-  boatHullMesh.receiveShadow = true
-  const boatRibMesh = new THREE.Mesh(mergeGeometries(boatRibGeos), mats.boatInterior)
-  boatRibMesh.castShadow = true
-  const boatOarMesh = new THREE.Mesh(mergeGeometries(boatOarGeos), mats.boatOar)
-  boatOarMesh.castShadow = true
-  const boatIronMesh = new THREE.Mesh(mergeGeometries(boatIronGeos), mats.ironHardware)
-
-  const boatContainer = new THREE.Group()
-  boatContainer.name = '船体主容器'
-  boatContainer.add(boatHullMesh, boatRibMesh, boatOarMesh, boatIronMesh)
-  const boatBaseX = 0.138, boatBaseZ = 0.388, boatRot = 2.96
-  boatContainer.position.set(boatBaseX, LAKE.level - 0.002, boatBaseZ)
-  boatContainer.rotation.y = boatRot
-  boatGroup.add(boatContainer)
-
-  // 8. 真实悬垂系泊缆绳 (Catenary Mooring Painter Line)
-  // 从船艏铁环自然弧度垂吊并系于岸边原木木桩上
-  const bowX = boatBaseX + (BL / 2 + 0.006) * Math.cos(boatRot)
-  const bowZ = boatBaseZ - (BL / 2 + 0.006) * Math.sin(boatRot)
-  const ropeCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(bowX, LAKE.level + 0.006, bowZ),
-    new THREE.Vector3((bowX + stakeX) * 0.5, LAKE.level + 0.003, (bowZ + stakeZ) * 0.5),
-    new THREE.Vector3(stakeX, stakeY + 0.016, stakeZ),
-  ])
-  const ropeGeo = new THREE.TubeGeometry(ropeCurve, 16, 0.0012, 6, false)
-  const ropeMesh = new THREE.Mesh(ropeGeo, mats.rope)
-  ropeMesh.castShadow = true
-  boatGroup.add(ropeMesh)
-
-  group.add(boatGroup)
-
-  // ---- 13. 栩栩如生的清澈灵动游鱼群 (高山彩斑鳟与金鳞锦鲤，S型摇尾游弋) ----
-  const fishGroup = new THREE.Group()
-  fishGroup.name = '湖中游鱼'
-
-  function createFishGeometry() {
-    const bodyPts = []
-    const numPts = 10
-    for (let i = 0; i <= numPts; i++) {
-      const u = i / numPts
-      const x = (u - 0.5) * 0.018
-      const r = Math.sin(u * Math.PI) * 0.0032 * (u < 0.4 ? 1.0 : (1.0 - (u - 0.4) * 0.5))
-      bodyPts.push(new THREE.Vector2(r, x))
-    }
-    const bodyGeo = new THREE.LatheGeometry(bodyPts, 10)
-    bodyGeo.rotateZ(Math.PI / 2)
-    bodyGeo.scale(1.0, 1.15, 0.58)
-
-    const dFinShape = new THREE.Shape()
-    dFinShape.moveTo(-0.004, 0.002)
-    dFinShape.lineTo(-0.001, 0.0065)
-    dFinShape.lineTo(0.003, 0.0025)
-    dFinShape.closePath()
-    const dFinGeo = new THREE.ExtrudeGeometry(dFinShape, { depth: 0.0006, bevelEnabled: false })
-    dFinGeo.translate(0, 0, -0.0003)
-
-    const pFinGeos = []
-    for (const s of [-1, 1]) {
-      const pShape = new THREE.Shape()
-      pShape.moveTo(0, 0)
-      pShape.lineTo(-0.005, -0.002)
-      pShape.lineTo(-0.003, -0.004)
-      pShape.closePath()
-      const pFin = new THREE.ExtrudeGeometry(pShape, { depth: 0.0004, bevelEnabled: false })
-      pFin.rotateX(s * 0.45)
-      pFin.translate(0.003, -0.001, s * 0.0025)
-      pFinGeos.push(pFin)
-    }
-
-    const mergedHeadGeo = mergeGeometries([bodyGeo, dFinGeo, ...pFinGeos])
-
-    const tailPeduncle = new THREE.BoxGeometry(0.006, 0.0035, 0.0016)
-    tailPeduncle.translate(-0.003, 0, 0)
-
-    const cFinShape = new THREE.Shape()
-    cFinShape.moveTo(0, 0.001)
-    cFinShape.lineTo(-0.007, 0.0055)
-    cFinShape.lineTo(-0.005, 0.0)
-    cFinShape.lineTo(-0.007, -0.0055)
-    cFinShape.lineTo(0, -0.001)
-    cFinShape.closePath()
-    const cFinGeo = new THREE.ExtrudeGeometry(cFinShape, { depth: 0.0005, bevelEnabled: false })
-    cFinGeo.translate(-0.006, 0, -0.00025)
-
-    const mergedTailGeo = mergeGeometries([tailPeduncle, cFinGeo])
-    return { headGeo: mergedHeadGeo, tailGeo: mergedTailGeo }
-  }
-
-  const fishGeos = createFishGeometry()
-  const fishList = []
-  const fishConfigs = [
-    { type: 'trout', cx: 0.28, cz: 0.44, rx: 0.075, rz: 0.055, sp: 0.55, ph: 0.0, depth: 0.024, scale: 1.15 },
-    { type: 'trout', cx: 0.24, cz: 0.46, rx: 0.060, rz: 0.045, sp: 0.65, ph: 1.8, depth: 0.032, scale: 0.95 },
-    { type: 'trout', cx: 0.33, cz: 0.41, rx: 0.070, rz: 0.060, sp: 0.50, ph: 3.2, depth: 0.020, scale: 1.05 },
-    { type: 'trout', cx: 0.20, cz: 0.42, rx: 0.050, rz: 0.040, sp: 0.70, ph: 4.6, depth: 0.028, scale: 0.85 },
-    { type: 'koi', cx: 0.26, cz: 0.35, rx: 0.065, rz: 0.048, sp: 0.48, ph: 0.9, depth: 0.018, scale: 1.25 },
-    { type: 'koi', cx: 0.30, cz: 0.37, rx: 0.055, rz: 0.050, sp: 0.58, ph: 2.7, depth: 0.022, scale: 1.00 },
-    { type: 'koi', cx: 0.22, cz: 0.38, rx: 0.045, rz: 0.038, sp: 0.62, ph: 5.1, depth: 0.016, scale: 0.90 },
-  ]
-
-  fishConfigs.forEach((cfg, idx) => {
-    const fMat = cfg.type === 'trout' ? mats.fishTrout : mats.fishKoi
-    const fGroup = new THREE.Group()
-    fGroup.name = `鱼_${cfg.type}_${idx}`
-
-    const headMesh = new THREE.Mesh(fishGeos.headGeo, fMat)
-    headMesh.castShadow = true
-    fGroup.add(headMesh)
-
-    const tailMesh = new THREE.Mesh(fishGeos.tailGeo, fMat)
-    tailMesh.position.set(-0.008, 0, 0)
-    tailMesh.castShadow = true
-    fGroup.add(tailMesh)
-
-    fGroup.scale.setScalar(cfg.scale)
-    fishGroup.add(fGroup)
-    fishList.push({ group: fGroup, tail: tailMesh, head: headMesh, ...cfg })
-  })
-  group.add(fishGroup)
-
-  // ---- 14. 湖面生机盎然的睡莲群落与盛开睡莲花 (Water Lily Pads & Blossoms) ----
-  const lilyGroup = new THREE.Group()
-  lilyGroup.name = '湖面睡莲群'
-  const lilyPadGeos = [], lilyFlowerGeos = [], lilyStamenGeos = []
-
-  function createLilyPadShape(radius) {
-    const shape = new THREE.Shape()
-    const startAngle = 0.22, endAngle = Math.PI * 2 - 0.22
-    shape.moveTo(0, 0)
-    shape.absarc(0, 0, radius, startAngle, endAngle, false)
-    shape.closePath()
-    return shape
-  }
-
-  function buildLilyFlower(x, z, rot) {
-    const numPetals = 8
-    for (let tier = 0; tier < 2; tier++) {
-      const pLen = 0.0048 - tier * 0.0010
-      const pW = 0.0018
-      const tilt = 0.35 + tier * 0.25
-      for (let p = 0; p < numPetals; p++) {
-        const ang = rot + (p / numPetals) * Math.PI * 2 + tier * (Math.PI / numPetals)
-        const petal = new THREE.BoxGeometry(pLen, 0.0006, pW)
-        petal.rotateZ(tilt)
-        petal.rotateY(ang)
-        petal.translate(x + Math.cos(ang) * 0.0012, LAKE.level + 0.0022 + tier * 0.0008, z + Math.sin(ang) * 0.0012)
-        lilyFlowerGeos.push(petal)
-      }
-    }
-    const stamen = new THREE.CylinderGeometry(0.0015, 0.0012, 0.0015, 6)
-    stamen.translate(x, LAKE.level + 0.0032, z)
-    lilyStamenGeos.push(stamen)
-  }
 
   const padSpots = [
     { x: 0.175, z: 0.315, r: 0.016, rot: 0.4 },
@@ -1353,30 +1172,10 @@ export function createWater(mats) {
     { x: 0.280, z: 0.325, r: 0.010, rot: 0.5 },
   ]
 
-  padSpots.forEach((spot) => {
-    const padShape = createLilyPadShape(spot.r)
-    const padGeo = new THREE.ShapeGeometry(padShape)
-    padGeo.rotateX(-Math.PI / 2)
-    padGeo.rotateY(spot.rot)
-    padGeo.translate(spot.x, LAKE.level + 0.0006, spot.z)
-    lilyPadGeos.push(padGeo)
-
-    if (spot.hasFlower) {
-      buildLilyFlower(spot.x, spot.z, spot.rot + 0.3)
-    }
-  })
-
-  const lilyPadMesh = new THREE.Mesh(mergeGeometries(lilyPadGeos), mats.lilyPad)
-  lilyPadMesh.receiveShadow = true
-  lilyGroup.add(lilyPadMesh)
-
-  if (lilyFlowerGeos.length > 0) {
-    const lilyFlowerMesh = new THREE.Mesh(mergeGeometries(lilyFlowerGeos), mats.lilyFlower)
-    lilyFlowerMesh.castShadow = true
-    const lilyStamenMesh = new THREE.Mesh(mergeGeometries(lilyStamenGeos), mats.windowGlow)
-    lilyGroup.add(lilyFlowerMesh, lilyStamenMesh)
-  }
-  group.add(lilyGroup)
+  const lifeGroup = new THREE.Group()
+  lifeGroup.name='湖上生境'
+  group.add(lifeGroup)
+  const life = createLakeLife(lifeGroup,waterField,new THREE.Vector3(stakeX,stakeY+0.016,stakeZ),padSpots)
 
   // ---- 15. 湖畔水生香蒲芦苇群落 (Lakeshore Cattails & Reeds) ----
   const cattailGroup = new THREE.Group()
@@ -1424,7 +1223,7 @@ export function createWater(mats) {
   function addRipple(x, z, strength = 1.8) {
     ripples[rippleCursor].set(x, z, uniforms.time.value, strength)
     rippleCursor = (rippleCursor + 1) % RIPPLE_COUNT
-    waterField.addDrop(x, z, strength * 0.35)
+    if (waterField.addDrop(x,z,strength*0.55) && strength>0.5) life.startle(x,z)
     group.userData.rippleCount = ++rippleTotal
     group.userData.waterDrops = waterField.dropCount
   }
@@ -1440,7 +1239,7 @@ export function createWater(mats) {
     frontWater.visible = !winter
     river.visible = !winter
     poolWater.visible = !winter
-    headwater.visible = !winter
+    headwater.visible = crown.visible = !winter
 
     // 2. 流动瀑布 vs 冬日冰瀑
     falls.visible = !winter
@@ -1452,9 +1251,7 @@ export function createWater(mats) {
 
     // 3. 湖泊生态群落
     floatingLeaves.mesh.visible = autumn
-    fishGroup.visible = !winter
-    boatGroup.visible = !winter
-    lilyGroup.visible = !winter
+    lifeGroup.visible = !winter
     cattailGroup.visible = !winter
   }
 
@@ -1467,34 +1264,6 @@ export function createWater(mats) {
     if (spray.visible) updateSpray(t + 3.2)
     if (floatingLeaves.mesh.visible) floatingLeaves.update(t)
 
-    // 灵动游鱼真实游弋动画：切线转向与鱼身/鱼尾 S 型摆动
-    if (fishGroup.visible) {
-      fishList.forEach((f) => {
-        const ang = t * f.sp + f.ph
-        const fx = f.cx + Math.cos(ang) * f.rx
-        const fz = f.cz + Math.sin(ang) * f.rz
-        const vx = -Math.sin(ang) * f.rx * f.sp
-        const vz = Math.cos(ang) * f.rz * f.sp
-        const heading = Math.atan2(-vz, vx)
-        const fy = LAKE.level - f.depth + Math.sin(t * 1.6 + f.ph) * 0.0025
-
-        f.group.position.set(fx, fy, fz)
-        f.group.rotation.y = heading
-        f.group.rotation.z = Math.sin(t * 2.2 + f.ph) * 0.08
-
-        const tailFreq = 6.5 + f.sp * 2.8
-        f.tail.rotation.y = Math.sin(t * tailFreq + f.ph) * 0.42
-        f.head.rotation.y = Math.sin(t * tailFreq + f.ph + Math.PI) * 0.08
-      })
-    }
-
-    // 手划小舟浮水微动与横摇
-    if (boatGroup.visible) {
-      boatContainer.position.y = LAKE.level - 0.002 + Math.sin(t * 1.5) * 0.0016
-      boatContainer.rotation.z = Math.sin(t * 1.2) * 0.024
-      boatContainer.rotation.x = Math.sin(t * 1.0 + 0.8) * 0.012
-    }
-
     // 芦苇随风微晃
     if (cattailGroup.visible) {
       cattailGroup.rotation.z = Math.sin(t * 1.8) * wind * 0.04
@@ -1504,12 +1273,22 @@ export function createWater(mats) {
       waterField.addDrop(inlet.x, inlet.z, 0.18)
       lastInletDrop = t
     }
-    waterField.update(dt)
+    waterField.update(dt,wind)
+    if(lifeGroup.visible) life.update(t,dt,wind)
   }
 
   updateSeason('spring')
   return {
     group, updateSeason, update, addRipple,
+    setSky({day,night,twilight,moon,phase},cover){
+      uniforms.sky.value.set(day,night*(1-cover),twilight*(1-cover),-.625*Math.cos(phase))
+      uniforms.moon.value.copy(moon)
+    },
+    sampleWave:waterField.sample,
+    rainImpact(x,z,energy) {
+      if(!water.visible || z>LAKE.front) return
+      if(waterField.addDrop(x,z,energy,true)) group.userData.rainImpacts=(group.userData.rainImpacts||0)+1
+    },
     dispose() { waterField.dispose() },
   }
 }

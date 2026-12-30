@@ -7,7 +7,9 @@
   <meta name="edit3d-mode" content="run" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="alternate icon" href="/favicon.ico" />
-  <title>生态缸</title>
+  <title>Bottled Skies · 一罐天空</title>
+  <link rel="stylesheet" href="/intro.css">
+  <link rel="preload" href="/bottled-skies.svg" as="image">
   <style>
     html,
     body,
@@ -53,7 +55,15 @@
 </head>
 
 <body>
-  <div id="app"></div>
+  <section id="sky-intro" aria-label="Bottled Skies · 一罐天空">
+    <canvas aria-hidden="true"></canvas><div class="sparks" aria-hidden="true"></div>
+    <div class="lockup"><img src="/bottled-skies.svg" alt="">
+      <h1>Bottled Skies</h1><div class="cn">一罐天空</div>
+    </div>
+    <footer role="status"><div class="track"></div><span class="status">正在唤醒山林</span></footer>
+  </section>
+  <div id="app" inert></div>
+  <script src="/intro.js"></script>
   <script type="module" src="/src/main.js"></script>
 </body>
 

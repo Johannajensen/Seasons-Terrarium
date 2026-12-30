@@ -2,9 +2,9 @@ import { createScene } from './scene.js'
 
 export function createProject() {
   return {
-    id: 'seasons-terrarium',
-    name: '四季生态箱',
+    id: 'bottled-skies',
+    name: 'Bottled Skies · 一罐天空',
     defaultSceneId: 'main',
-    scenes: [{ id: 'main', name: '生态箱', createScene }],
+    scenes: [{ id: 'main', name: 'Bottled Skies · 一罐天空', createScene }],
   }
 }

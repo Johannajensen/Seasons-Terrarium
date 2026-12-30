@@ -17,25 +17,6 @@ function waterNormal({ seed = 42, size = 256 }) {
   return normalFromHeight(key + ':n', size, heights, 1.6)
 }
 
-function brushedMetal(seed = 81) {
-  const size = 256, n = makeNoise(seed), key = `brushed:${seed}`
-  const heights = new Float32Array(size * size)
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    heights[y * size + x] = n(x / size * 160, y / size * 3, 160, 3)
-  }
-  return {
-    map: dataTexture(key + ':c', size, (u, v) => {
-      const t = 0.82 + (n(u * 160, v * 3, 160, 3) - 0.5) * 0.10
-      return [t * 1.02, t * 0.96, t * 0.88]
-    }),
-    normalMap: normalFromHeight(key + ':n', size, heights, 0.38),
-    roughnessMap: dataTexture(key + ':r', size, (u, v) => {
-      const r = 0.24 + n(u * 160, v * 3, 160, 3) * 0.18
-      return [r, r, r]
-    }, { srgb: false }),
-  }
-}
-
 function iceSurface(seed = 77) {
   const size = 512, n = makeNoise(seed), key = `ice-detail:${seed}`
   const height = (u, v) => {
@@ -87,29 +68,8 @@ export function createStudioEnvironment() {
 }
 
 // 暖色展陈背景：中心有柔和的艺术馆展厅柔光，向四周平滑过渡到深邃暖炭黑
-export function createBackdrop() {
-  const w = 256, h = 256, data = new Uint8Array(w * h * 4)
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const u = x / (w - 1), v = y / (h - 1)
-    // 展陈聚光灯中心微偏上方
-    const dx = (u - 0.5) * 1.4, dy = (v - 0.56) * 1.8
-    const dist = Math.hypot(dx, dy)
-    const spot = Math.exp(-dist * dist * 1.8)
-    // 中心暖柔灰褐 -> 边缘深沉暖炭黑
-    const r = THREE.MathUtils.lerp(32, 78, spot)
-    const g = THREE.MathUtils.lerp(27, 68, spot)
-    const b = THREE.MathUtils.lerp(23, 58, spot)
-    const i = (y * w + x) * 4
-    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255
-  }
-  const tex = new THREE.DataTexture(data, w, h)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.needsUpdate = true
-  return tex
-}
-
 export function createMaterials() {
-  const brushed = brushedMetal(81)
+
   const iceTex = iceSurface(77)
 
   // 木质贴图
@@ -193,17 +153,6 @@ export function createMaterials() {
     })(), 0.45),
   }
 
-  // 展陈木质地板
-  const floorTex = dataTexture('floor:parquet', 256, (u, v) => {
-    const plank = Math.floor(v * 8)
-    const seam = (v * 8) % 1 < 0.04 ? 0.35 : 1
-    const shift = (plank % 2) * 0.5
-    const headSeam = ((u + shift) * 3) % 1 < 0.02 ? 0.4 : 1
-    const grain = 0.72 + (woodNoise((u + shift) * 40, v * 12, 40, 4) - 0.5) * 0.18
-    const val = grain * seam * headSeam
-    return [val * 0.48, val * 0.34, val * 0.22]
-  })
-
   // 原型图 3D 小屋雪松木瓦屋顶贴图 (Overlapping Cedar Shakes)
   const shingleNoise = makeNoise(88)
   const roofShingleTex = (() => {
@@ -280,29 +229,9 @@ export function createMaterials() {
   // ---- 材质声明 ----
 
   // 抛光金黄铜
-  const brass = new THREE.MeshStandardMaterial({
-    name: '展陈 · 抛光金黄铜', color: '#E8BF65', metalness: 0.90, roughness: 0.24,
-    ...brushed, normalScale: new THREE.Vector2(0.24, 0.24),
-  })
-  const brassDark = new THREE.MeshStandardMaterial({
-    name: '展陈 · 沉稳暗古铜', color: '#886835', metalness: 0.85, roughness: 0.38,
-    ...brushed, normalScale: new THREE.Vector2(0.3, 0.3),
-  })
-  const baseWoodMat = new THREE.MeshStandardMaterial({
-    name: '展陈 · 胡桃木底座', color: '#563824', map: woodGrain, roughness: 0.45, metalness: 0.03,
-  })
-  const floor = new THREE.MeshStandardMaterial({
-    name: '展陈 · 深色木地板', map: floorTex, roughness: 0.38, metalness: 0.04,
-  })
-  const glass = new THREE.MeshPhysicalMaterial({
-    name: '展陈 · 超白展示玻璃', color: '#FFFFFF', transmission: 1.0, opacity: 1,
-    transparent: true, roughness: 0.0, ior: 1.48, thickness: 0.001,
-    specularIntensity: 0.25, envMapIntensity: 0.02, depthWrite: false,
-  })
-
   // 真实地层材质库：从下至上分别为 [基岩(0), 碎石(1), 黏土(2), 表土(3)]
   // 严格对照原型图色彩：基岩冷灰沉稳、碎石石英卵石点缀、黏土暖砖红沉积带、表土深润腐殖质
-  const strataColors = ['#4D5058', '#747A86', '#B25E35', '#503826']
+  const strataColors = ['#46464b', '#766961', '#966644', '#654934']
   const strataNames = ['基岩', '碎石', '黏土', '表土']
   const strata = strataColors.map((c, i) => {
     const size = 256, n = makeNoise(103 + i * 37)
@@ -361,11 +290,11 @@ export function createMaterials() {
     normalScale: new THREE.Vector2(0.65, 0.65),
   })
   const pine = new THREE.MeshStandardMaterial({
-    name: '松树 · 针叶', color: '#FFFFFF', ...needleTex, roughness: 0.44, metalness: 0.01,
+    name: '松树 · 针叶', color: '#FFFFFF', ...needleTex, side: THREE.DoubleSide, roughness: 0.78, metalness: 0.01,
     normalScale: new THREE.Vector2(0.55, 0.55),
   })
   const pineSnow = new THREE.MeshStandardMaterial({
-    name: '松树 · 枝头积雪', color: '#E8ECEF', ...snowTex, roughness: 0.9,
+    name: '松树 · 枝头积雪', side: THREE.DoubleSide, color: '#E8ECEF', ...snowTex, roughness: 0.9,
     normalScale: new THREE.Vector2(0.32, 0.32),
   })
   const bark = new THREE.MeshStandardMaterial({
@@ -419,8 +348,8 @@ export function createMaterials() {
   const lakeWater = new THREE.MeshPhysicalMaterial({
     name: '湖面 · 清水波纹', color: '#16B2C8', roughness: 0.012, metalness: 0.0,
     transparent: true, opacity: 0.32, depthWrite: false, normalMap: waterNormal({ seed: 11 }),
-    normalScale: new THREE.Vector2(0.20, 0.20), clearcoat: 1.0, clearcoatRoughness: 0.02,
-    ior: 1.333, specularIntensity: 2.2, envMapIntensity: 0.85,
+    normalScale: new THREE.Vector2(0.20, 0.20), clearcoat: 0.38, clearcoatRoughness: 0.16,
+    ior: 1.333, specularIntensity: 1.1, envMapIntensity: 0.40,
   })
 
   // 湖底材质（支持水下焦散折射网纹投影与金黄细砂河床）
@@ -451,10 +380,10 @@ export function createMaterials() {
     roughness: 0.18, metalness: 0.15, clearcoat: 0.85, transparent: true, opacity: 0.90,
   })
   const lilyPad = new THREE.MeshStandardMaterial({
-    name: '湖面 · 睡莲叶片', color: '#2C6E3C', roughness: 0.38,
+    name: '湖面 · 睡莲叶片', color: '#69A940', vertexColors:true, roughness: 0.58,
   })
   const lilyFlower = new THREE.MeshStandardMaterial({
-    name: '湖面 · 睡莲花瓣', color: '#FFF8F6', roughness: 0.35,
+    name: '湖面 · 睡莲花瓣', color: '#ffacc8', roughness: 0.35,
   })
   const cattailSpike = new THREE.MeshStandardMaterial({
     name: '湖畔 · 香蒲花序', color: '#4E3424', roughness: 0.95,
@@ -558,40 +487,6 @@ export function createMaterials() {
     name: '地质 · 截面须根', color: '#684A32', roughness: 0.85,
   })
 
-  // 顶框荧光青 LED 光带
-  const neonCyan = new THREE.MeshBasicMaterial({
-    name: '顶框 · 荧光青光带', color: '#58FFDE',
-  })
-  const neonCyanGlow = new THREE.MeshBasicMaterial({
-    name: '顶框 · 荧光光晕', color: '#3CF5CF', transparent: true, opacity: 0.52,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  })
-
-  // 气压计表盘
-  const gaugeDialTex = dataTexture('gauge:dial:v2', 256, (u, v) => {
-    const dx = u - 0.5, dy = v - 0.5
-    const r = Math.hypot(dx, dy) * 2
-    if (r > 1) return [0.58, 0.46, 0.28]
-    if (r > 0.91) return [0.85, 0.68, 0.40]
-    if (r > 0.86) return [0.24, 0.19, 0.13]
-    let val = 0.94
-    const angle = Math.atan2(dy, dx)
-    if (r > 0.73 && r < 0.83) {
-      const seg = Math.abs(Math.sin(angle * 30))
-      if (seg > 0.93) val = 0.18
-      const maj = Math.abs(Math.sin(angle * 6))
-      if (maj > 0.96) val = 0.12
-    }
-    const needleAngle = -0.65
-    const diffAngle = Math.abs(Math.atan2(Math.sin(angle - needleAngle), Math.cos(angle - needleAngle)))
-    if (diffAngle < 0.05 && r < 0.75) val = 0.1
-    if (r < 0.13) return [0.75, 0.60, 0.35]
-    return [val * 0.97, val * 0.95, val * 0.89]
-  })
-  const gaugeDial = new THREE.MeshStandardMaterial({
-    name: '底座 · 气压计表盘', map: gaugeDialTex, roughness: 0.3, metalness: 0.1,
-  })
-
   const smoke = new THREE.SpriteMaterial({
     name: '炊烟 · 软烟粒', color: '#C8C9CC', transparent: true, opacity: 0.4,
     depthWrite: false, map: softDisc(),
@@ -602,10 +497,10 @@ export function createMaterials() {
   })
 
   return {
-    brass, brassDark, baseWood: baseWoodMat, floor, glass, strata, terrain, rock,
+    strata, terrain, rock,
     pine, pineSnow, bark, deadwood, cabinWall, cabinRoof, roofSnow, stone, door,
     windowGlow, windowFrame, windowShutter, ironHardware, cloud, ice, lakeWater, lakeBed, smoke, snowflake,
-    broadleaf, broadleafTrunk, shrub, neonCyan, neonCyanGlow, gaugeDial,
+    broadleaf, broadleafTrunk, shrub,
     grass, wildflower, hangingRoot, glacierIce, frostRime, autumnLeaf,
     boatWood, boatInterior, boatOar, rope, fishTrout, fishKoi,
     lilyPad, lilyFlower, cattailSpike, cattailStem,

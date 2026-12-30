@@ -1,7 +1,7 @@
 // 氛围：玻璃顶下的三朵浮云（棉花糖蓬松体积感、支持揪角拖拽形变与天气互动）、太阳镜头光晕、降雨粒子与落水涟漪、降雪粒子。
 import * as THREE from 'three'
 import { rng } from './kit/textures.js'
-import { heightAt, LAKE, RIVER_CURVE } from './terrain.js'
+import { LAKE } from './terrain.js'
 
 const CLOUD_VERT = /* glsl */`
   varying vec3 vLocal;
@@ -29,6 +29,7 @@ const CLOUD_FRAG = /* glsl */`
   uniform float uTime;
   uniform float uSeed;
   uniform float uLightning;
+  uniform vec3 uSkyTint;
   uniform vec3 uPinchCenter;
   uniform vec3 uPinchPull;
   uniform float uPinchWeight;
@@ -54,17 +55,8 @@ const CLOUD_FRAG = /* glsl */`
     );
   }
 
-  float smax(float a, float b, float k) {
-    float h = max(k - abs(a - b), 0.0) / k;
-    return max(a, b) + h * h * k * 0.25;
-  }
-
-  float puff(vec3 p, vec3 center, vec3 radius) {
-    vec3 diff = (p - center) / radius;
-    return 1.0 - length(diff);
-  }
-
-  // 核心云密度评估函数（Nubis 气象架构：高耸穹顶多裂片棉花糖宏观轮廓 + 3D Worley 翻滚棉团 + Nubis 动态侵蚀 + 雨幡垂缕）
+  // Advected humidity in a tapered layer. Low-frequency flow moves the
+  // cloud mass, small eddies erode the edge at a different velocity.
   float evalDensity(vec3 p) {
     // 1. 揪角/拖拽弹性形变 (Corner Pinch & Elastic Pull)
     if (uPinchWeight > 0.001) {
@@ -73,81 +65,25 @@ const CLOUD_FRAG = /* glsl */`
       p -= uPinchPull * falloff;
     }
 
-    // 2. 有机多裂片棉团宏观包络。参考 three-volumetric-clouds 的 Envelope Model，
-    // 包络本身也缓慢呼吸、翻滚，避免只有云团位置变化而内部像静止贴图。
-    float s = uSeed * 0.15;
-    float evolution = uTime * 0.32;
-    vec3 off1 = vec3(
-      sin(s * 3.1 + evolution) * 0.072,
-      cos(s * 2.3 + evolution * 0.73) * 0.038,
-      cos(s * 3.7 - evolution * 0.81) * 0.062
-    );
-    vec3 off2 = vec3(
-      cos(s * 4.1 - evolution * 0.67) * 0.065,
-      sin(s * 3.3 + evolution * 0.91) * 0.034,
-      sin(s * 2.7 + evolution * 0.58) * 0.060
-    );
-    float breath = 1.0 + sin(evolution * 0.82 + uSeed) * 0.055;
-
-    // 中心主云体（饱满圆润）
-    float d = puff(p, vec3(0.0, -0.02, 0.0), vec3(0.36, 0.32, 0.34) * breath);
-    // 顶部凸起棉朵穹顶（形成天鹅绒花椰菜对流起伏，绝非平平铁饼）
-    d = smax(d, puff(p, vec3(-0.14, 0.08, -0.07) + off1, vec3(0.24, 0.26, 0.23) / breath), 0.16);
-    d = smax(d, puff(p, vec3(0.13, 0.07, 0.08) - off1, vec3(0.23, 0.25, 0.23) * breath), 0.15);
-    d = smax(d, puff(p, vec3(-0.08, 0.05, 0.13) + off2, vec3(0.22, 0.24, 0.22) / breath), 0.14);
-    d = smax(d, puff(p, vec3(0.11, 0.09, -0.10) - off2, vec3(0.22, 0.25, 0.22) * breath), 0.15);
-    // 侧翼柔和羽化棉团
-    d = smax(d, puff(p, vec3(-0.22, -0.06, 0.04) + off2 * 0.35, vec3(0.20, 0.20, 0.21)), 0.14);
-    d = smax(d, puff(p, vec3(0.22, -0.05, -0.03) - off1 * 0.35, vec3(0.20, 0.20, 0.20)), 0.14);
-
-    float macroProfile = smoothstep(-0.02, 0.38, d);
-    if (macroProfile <= 0.001) return 0.0;
-
-    // 3. 垂直高度包络线 (Nubis Height Profile)
-    // 云底 (Base): 平坦凝结界面；云顶 (Top): 自然起伏渐隐
-    float baseFade = smoothstep(-0.42, -0.16, p.y);
-    float topFade = 1.0 - smoothstep(0.12 - uCloudType * 0.10, 0.48, p.y);
-    float verticalEnvelope = baseFade * topFade;
-
-    // 4. 持续平移的三维噪声让棉团内部翻滚；参考项目同样随时间偏移 3D 噪声采样坐标。
-    vec3 billowPos = p * vec3(4.5, 5.5, 4.5)
-      + vec3(uSeed * 2.5 + uTime * 0.085, uTime * 0.032, uSeed * 1.8 - uTime * 0.058);
-    float b1 = 1.0 - abs(noise3(billowPos) * 2.0 - 1.0);
-    float b2 = 1.0 - abs(noise3(billowPos * 2.2 + vec3(1.7, 3.4, 2.3)) * 2.0 - 1.0);
-    float billows = b1 * 0.65 + b2 * 0.35;
-
-    // 5. 微细棉絮丝缕与边缘卷须也参与运动，而不是固定在云体上。
-    vec3 fiberFlow = vec3(uTime * 0.045, -uTime * 0.026, uTime * 0.018);
-    float fibers = noise3(p * vec3(14.0, 18.0, 14.0) + vec3(uSeed, 0.0, uSeed) + fiberFlow) * 0.60
-                 + noise3(p * vec3(28.0, 36.0, 28.0) - vec3(0.0, uSeed, 0.0) - fiberFlow * 1.7) * 0.40;
-
-    // 6. 降雨模式专属：云底垂缕雨幡 (Virga / Rain Curtain - 绝非单纯染黑！)
-    float isRain = step(1.30, uCoverage);
-    if (isRain > 0.5) {
-      float virgaZone = (1.0 - smoothstep(-0.44, -0.12, p.y)) * smoothstep(-0.50, -0.32, p.y);
-      float virgaNoise = noise3(vec3(p.x * 10.0, p.y * 3.2 - uTime * 0.30, p.z * 10.0));
-      verticalEnvelope += virgaZone * virgaNoise * 0.55;
-    }
-
-    // 7. Nubis 宏观包络场与微观噪声侵蚀 (Dimensional Profile & Noise Composite)
-    float dimensionalProfile = macroProfile * verticalEnvelope;
-    float noiseComposite = billows * 0.62 + fibers * 0.38;
-    
-    // Nubis 动态阈值重映射 (Remap Erosion)：让低密度边缘呈现羽化棉丝，中心形成饱满棉糖云体
-    float threshold = 1.0 - dimensionalProfile * uCoverage;
-    float density = clamp((noiseComposite - threshold) / max(0.001, 1.0 - threshold), 0.0, 1.0);
-    
-    return density * uDensity;
-  }
-
-  // 快速法线评估（差分梯度）
-  vec3 evalNormal(vec3 p, float d0) {
-    vec2 eps = vec2(0.032, 0.0);
-    float dx = evalDensity(p + eps.xyy) - d0;
-    float dy = evalDensity(p + eps.yxy) - d0;
-    float dz = evalDensity(p + eps.yyx) - d0;
-    vec3 grad = vec3(dx, dy, dz);
-    return length(grad) > 0.001 ? -normalize(grad) : vec3(0.0, 1.0, 0.0);
+    vec3 q = p + vec3(uSeed*2.31, uSeed*.52, uSeed*1.8);
+    float clock = uTime * (0.096 + 0.014*sin(uSeed));
+    vec3 drift = vec3(-clock, -clock*.13, clock*.29);
+    float mass = noise3(q*vec3(4.1,3.2,3.5)+drift);
+    float twist = noise3(q.yzx*6.2 + drift.zxy*.8);
+    float height = p.y + .12*(twist-.5) + .075*sin(p.x*7.+uSeed);
+    vec3 r = vec3(p.x*1.94, (height+.055)*(height>-.055?2.35:3.8),p.z*2.08);
+    float envelope = 1. - dot(r,r);
+    if(envelope<-.34) return 0.;
+    vec3 eddy = q * vec3(10.,8.,9.) + drift*1.65 + vec3(twist,mass,twist)*1.12;
+    float folds = noise3(eddy);
+    float vapor = noise3(eddy*2.17-drift*1.86);
+    float lace = noise3(eddy*4.65+drift*1.12);
+    float humidity = mass*.38 + twist*.13 + folds*.245 + vapor*.155 + lace*.09;
+    float edge = 1.-smoothstep(.365,.50,max(max(abs(p.x),abs(p.z)),abs(p.y)));
+    float d = humidity + .29*envelope - .665 + .19*(uCoverage-1.);
+    float body = smoothstep(-.066,.215,d);
+    float haze = smoothstep(-.20,.026,d)*.073;
+    return (body + haze)*edge*uDensity;
   }
 
   void main() {
@@ -182,29 +118,14 @@ const CLOUD_FRAG = /* glsl */`
 
       float density = evalDensity(p);
       if (density > 0.003) {
-        vec3 lobeNormal = evalNormal(p, density);
-
-        // 1. 次级光照步进：沿太阳光照方向求衰减（Light Marching）
-        float s1 = evalDensity(p + sunDir * 0.06);
-        float s2 = evalDensity(p + sunDir * 0.14);
-        float shadowOpticalDepth = s1 * 1.6 + s2 * 1.2;
-        float lightTransmittance = exp(-shadowOpticalDepth * 2.6);
-
-        // 2. 迎光面花椰菜包裹光照 (Lobe Wrap)
-        float NdotL = dot(lobeNormal, sunDir);
-        float lobeWrap = clamp(NdotL * 0.44 + 0.56, 0.0, 1.0);
-
-        // 3. 糖粉与多重散射效应 (Beer-Powder Effect，外层羽绒轻盈透亮)
-        float powder = 1.0 - exp(-density * 3.2);
-        float litFactor = lightTransmittance * lobeWrap * (0.35 + powder * 0.65);
-
-        // 4. 天空天光与地面反射腔体遮蔽 (Ambient Cavity Occlusion)
-        float cavity = clamp(0.38 + lobeNormal.y * 0.28 + (p.y + 0.25) * 0.36 - density * 0.10, 0.26, 1.0);
-
-        // 5. 真实棉花糖云朵物理着色
-        vec3 shade = mix(uShadowColor * cavity, uLitColor, litFactor);
-        shade += uRimColor * (forwardScatter * 0.50 + backScatter * 0.20) * (1.0 - powder * 0.50);
-
+        // Integrate light through the volume without a solid surface normal.
+        float optical = evalDensity(p+sunDir*.045)*.54
+                      + evalDensity(p+sunDir*.114)*.32
+                      + evalDensity(p+sunDir*.24)*.14;
+        float trans = exp(-3.25*optical);
+        float sky = smoothstep(-.27,.29,p.y);
+        vec3 shade = mix(uShadowColor*(.64+.38*sky),uLitColor,trans*.68+sky*.27);
+        shade += uRimColor*(.18*forwardScatter+.11*backScatter)*trans;
         // 雷雨闪电内体积发光（多重内散射扩散）
         if (uLightning > 0.01) {
           float flashDist = length(p * vec3(1.0, 1.8, 1.0));
@@ -212,15 +133,15 @@ const CLOUD_FRAG = /* glsl */`
           shade += vec3(0.72, 0.88, 1.0) * flash * 4.5;
         }
 
-        float sampleAlpha = (1.0 - exp(-density * stepLen * 34.0)) * (0.42 + powder * 0.58);
+        float sampleAlpha = (1.0 - exp(-density * stepLen * (6.6 + 3.4*uCloudType)));
         accum += shade * sampleAlpha * (1.0 - alpha);
         alpha += sampleAlpha * (1.0 - alpha);
-        if (alpha > 0.96) break;
+        if (alpha > 0.991) break;
       }
       t += stepLen;
     }
-    if (alpha < 0.008) discard;
-    gl_FragColor = vec4(accum / max(alpha, 0.001), alpha * 0.95);
+    if (alpha < 0.002) discard;
+    gl_FragColor = vec4(accum * mix(uSkyTint,vec3(1.),uLightning) / max(alpha, 0.001), alpha * 0.96);
     #include <logdepthbuf_fragment>
     #include <colorspace_fragment>
   }
@@ -245,7 +166,7 @@ export function createClouds(mats) {
   let rainReady = false
 
   const palettes = {
-    clear: { lit: '#FFFDF7', shadow: '#7E96B0', rim: '#FFF5DF', coverage: 0.96, density: 0.95, type: 0.0 },
+    clear: { lit: '#fffaf3', shadow: '#819cb8', rim: '#FFF5DF', coverage: 0.96, density: 0.95, type: 0.0 },
     cloudy: { lit: '#EFF4FA', shadow: '#6C7D92', rim: '#E2ECF7', coverage: 1.25, density: 1.15, type: 0.45 },
     rain: { lit: '#44566A', shadow: '#172230', rim: '#60788F', coverage: 1.65, density: 1.45, type: 0.85 },
     snow: { lit: '#F8FBFE', shadow: '#8697AA', rim: '#FFFFFF', coverage: 1.12, density: 1.05, type: 0.25 },
@@ -276,12 +197,13 @@ export function createClouds(mats) {
         uTime: { value: now },
         uSeed: { value: d.seed !== undefined ? d.seed : rand() * 17 },
         uLightning: { value: 0 },
+        uSkyTint:{value:new THREE.Color(1,1,1)},
         uPinchCenter: { value: new THREE.Vector3() },
         uPinchPull: { value: new THREE.Vector3() },
         uPinchWeight: { value: 0 },
       },
       vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG,
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.FrontSide,
     })
     const mesh = new THREE.Mesh(cloudGeo, material)
     mesh.name = `柔软片状云 ${slot + 1}`
@@ -314,9 +236,9 @@ export function createClouds(mats) {
 
   // 每片云都有独立包络、种子和漂移速度；雨天才会连成完整云幕。
   const defs = [
-    { x: -0.48, y: 0.84, z: -0.25, sx: 0.44, sy: 0.42, sz: 0.44, bobSpeed: 0.48, bobAmp: 0.012, seed: 2.3 },
-    { x: 0.02, y: 0.88, z: -0.18, sx: 0.42, sy: 0.40, sz: 0.42, bobSpeed: 0.44, bobAmp: 0.010, seed: 5.8 },
-    { x: 0.47, y: 0.82, z: 0.22, sx: 0.45, sy: 0.42, sz: 0.46, bobSpeed: 0.52, bobAmp: 0.011, seed: 8.4 },
+    { x: -0.42, y: 0.856, z: -0.22, sx: 0.626, sy: 0.50, sz: 0.44, bobSpeed: 0.48, bobAmp: 0.012, seed: 2.3 },
+    { x: 0.005, y: 0.762, z: -0.215, sx: 0.53, sy: 0.215, sz: 0.38, bobSpeed: 0.44, bobAmp: 0.010, seed: 5.8 },
+    { x: 0.378, y: 0.82, z: 0.075, sx: 0.64, sy: 0.45, sz: 0.46, bobSpeed: 0.52, bobAmp: 0.011, seed: 8.4 },
     { x: -0.43, y: 0.84, z: 0.24, sx: 0.43, sy: 0.41, sz: 0.44, bobSpeed: 0.46, bobAmp: 0.010, seed: 11.2 },
     { x: 0.02, y: 0.88, z: 0.26, sx: 0.46, sy: 0.43, sz: 0.46, bobSpeed: 0.50, bobAmp: 0.009, seed: 14.6 },
     { x: 0.48, y: 0.86, z: -0.26, sx: 0.43, sy: 0.41, sz: 0.44, bobSpeed: 0.47, bobAmp: 0.010, seed: 17.9 },
@@ -458,6 +380,11 @@ export function createClouds(mats) {
       : currentWeather === 'cloudy' ? 5
       : 6
 
+    const daylight = THREE.MathUtils.smoothstep(sunPos.y,0.45,2.0)
+    const litTint = new THREE.Color(targetPalette.lit).multiplyScalar(0.52+0.48*daylight)
+    if (sun) litTint.multiply(sun.color)
+    const shadeTint = new THREE.Color(targetPalette.shadow).multiplyScalar(0.51+0.49*daylight)
+    const rimTint = new THREE.Color(targetPalette.rim)
     clouds.forEach((c, i) => {
       const u = c.mesh.material.uniforms
       const shouldShow = c.added || i < weatherVisibleCount
@@ -465,9 +392,9 @@ export function createClouds(mats) {
       if (Math.abs(c.presence - (shouldShow ? 1 : 0)) < 0.002) c.presence = shouldShow ? 1 : 0
       c.mesh.visible = c.presence > 0.008
 
-      u.uLitColor.value.lerp(new THREE.Color(targetPalette.lit), blend)
-      u.uShadowColor.value.lerp(new THREE.Color(targetPalette.shadow), blend)
-      u.uRimColor.value.lerp(new THREE.Color(targetPalette.rim), blend)
+      u.uLitColor.value.lerp(litTint, blend)
+      u.uShadowColor.value.lerp(shadeTint, blend)
+      u.uRimColor.value.lerp(rimTint, blend)
       u.uCoverage.value = THREE.MathUtils.lerp(u.uCoverage.value, targetPalette.coverage, blend)
       u.uDensity.value = THREE.MathUtils.lerp(u.uDensity.value, targetPalette.density * c.presence, blend)
       u.uCloudType.value = THREE.MathUtils.lerp(u.uCloudType.value, targetPalette.type, blend)
@@ -491,7 +418,7 @@ export function createClouds(mats) {
           c.mesh.position.y = c.base.y + Math.sin(t * 0.7 + c.phase) * 0.012
           c.mesh.position.z = c.base.z + Math.cos(age * 0.24 + c.phase) * 0.05
         } else {
-          const driftX = c.base.x + Math.sin(t * c.speed * 2.4 * (1 + wind * 0.8) + c.phase) * 0.22
+          const driftX = c.base.x + Math.sin(t * c.speed * 2.4 * (1 + wind * 0.8) + c.phase) * 0.096
           const driftY = c.base.y + Math.sin(t * c.base.bobSpeed + c.phase) * c.base.bobAmp
           const driftZ = c.base.z + Math.cos(t * 0.22 + c.phase) * 0.06
           const cell = rainLayout[i]
@@ -535,7 +462,7 @@ export function createClouds(mats) {
         u.uCameraLocal.value.copy(camera.position)
         c.mesh.worldToLocal(u.uCameraLocal.value)
         sunDirection.subVectors(sunPos, c.mesh.position).normalize()
-        u.uSunDirLocal.value.copy(sunDirection)
+        u.uSunDirLocal.value.copy(sunDirection).divide(c.mesh.scale).divide(CLOUD_BOX_SIZE).normalize()
       }
     })
     group.userData.visibleClouds = clouds.filter((c) => c.mesh.visible).length
@@ -545,7 +472,7 @@ export function createClouds(mats) {
     return {
       weather: currentWeather,
       rainCoverage: group.userData.rainCoverage || 0,
-      rainReady,
+      rainReady, lightning: lightningFlash,
       visibleClouds: group.userData.visibleClouds || 0,
     }
   }
@@ -643,8 +570,8 @@ export function createSunFlare() {
   sprite.renderOrder = 8
 
   function update(altitude) {
-    mat.opacity = THREE.MathUtils.clamp(altitude * 1.0, 0, 1) * 0.85
-    const s = 0.68 + altitude * 0.08
+    mat.opacity = THREE.MathUtils.clamp(altitude * 1.0, 0, 1) * 0.09
+    const s = 1.85 + altitude * 0.08
     sprite.scale.set(s, s, 1)
   }
 
@@ -739,12 +666,12 @@ export function createMist() {
   return { group, addMist, update }
 }
 
-export function createRain(water) {
+export function createRain(water,catchment) {
   const group = new THREE.Group()
   group.name = '降雨与地表水面飞溅系统'
 
   // ---- 1. 毛毛雨丝系统 (Fine Misty Drizzle Ribbons - 烟雨蒙蒙 / 毛毛细雨) ----
-  const N = 1800
+  const N = 1040
   const rand = rng(42)
 
   const dropX = new Float32Array(N)
@@ -752,39 +679,12 @@ export function createRain(water) {
   const dropZ = new Float32Array(N)
   const dropSpeeds = new Float32Array(N)
   const dropLengths = new Float32Array(N)
-  const dropImpactY = new Float32Array(N)
-  const dropIsWater = new Uint8Array(N)
-
-  function getImpact(x, z) {
-    // 湖面判定
-    const dx = (x - LAKE.x) / (LAKE.rx + 0.008)
-    const dz = (z - LAKE.z) / (LAKE.rz + 0.008)
-    if (dx * dx + dz * dz <= 1.0 && z <= LAKE.front + 0.02) {
-      return { y: LAKE.level, isWater: true }
-    }
-    // 河道判定
-    if (z >= -0.18 && z <= 0.24 && x >= -0.12 && x <= 0.28) {
-      for (let s = 0; s <= 20; s++) {
-        const pt = RIVER_CURVE.getPoint(s / 20)
-        if (Math.hypot(x - pt.x, z - pt.z) < 0.040) {
-          return { y: pt.y, isWater: true }
-        }
-      }
-    }
-    // 地面高程判定
-    return { y: heightAt(x, z), isWater: false }
-  }
-
   for (let i = 0; i < N; i++) {
     dropX[i] = (rand() - 0.5) * 1.64
     dropZ[i] = (rand() - 0.5) * 1.08
     dropSpeeds[i] = 0.95 + rand() * 0.55 // 毛毛细雨：轻柔飘落 0.95 ~ 1.50 m/s，随风轻拂
-    dropLengths[i] = 0.018 + rand() * 0.015 // 纤细雨丝长度 1.8 ~ 3.3 cm
-    const imp = getImpact(dropX[i], dropZ[i])
-    dropImpactY[i] = imp.y
-    dropIsWater[i] = imp.isWater ? 1 : 0
-    // 初始状态分散在云底与落点之间
-    dropY[i] = dropImpactY[i] + rand() * (0.75 - dropImpactY[i])
+    dropLengths[i] = 0.009 + rand() ** 1.6 * 0.023 // 纤细雨丝长度 1.8 ~ 3.3 cm
+    dropY[i] = .16 + rand()*.6
   }
 
   const centers = new Float32Array(N * 3)
@@ -815,6 +715,8 @@ export function createRain(water) {
     name: '环境 · 毛毛雨丝材质',
     uniforms: rainUniforms,
     vertexShader: /* glsl */`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       attribute vec3 aCenter;
       attribute float aSpeed;
       attribute float aLength;
@@ -830,21 +732,23 @@ export function createRain(water) {
         vec3 vWorld = vec3(slantX, -aSpeed, 0.0);
         vec3 vView = mat3(viewMatrix) * vWorld;
 
-        vec2 dir = normalize(vView.xy);
+        vec2 dir = normalize(vView.xy+vec2(.00001));
         vec2 side = vec2(-dir.y, dir.x);
 
         // 毛毛细雨丝：轻柔纤细微针，远近自适应宽度确保光栅化清晰且丝滑
         float dist = -headView.z;
-        float width = mix(0.0024, 0.0016, clamp((dist - 1.6) / 1.5, 0.0, 1.0));
-        float len = aLength * mix(1.10, 0.95, clamp((dist - 1.6) / 1.5, 0.0, 1.0));
+        float width = clamp(.00122*dist, .00036, .00255);
+        float len = aLength * clamp(length(vView.xy)/aSpeed, .25, 1.) * smoothstep(.015,.25,dist);
 
         // Quad 顶点：横向沿 side 展宽，纵向沿 -dir 朝后拖尾
         vec2 offset = side * ((uv.x - 0.5) * width) - dir * (uv.y * len);
         vec4 finalView = headView + vec4(offset, 0.0, 0.0);
         gl_Position = projectionMatrix * finalView;
+        #include <logdepthbuf_vertex>
       }
     `,
     fragmentShader: /* glsl */`
+      #include <logdepthbuf_pars_fragment>
       varying vec2 vUv;
       uniform vec3 uColor;
       uniform float uOpacity;
@@ -859,6 +763,8 @@ export function createRain(water) {
 
         // 柔和微白晶莹水光
         vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), 0.35 + core * 0.55);
+
+        #include <logdepthbuf_fragment>
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -875,7 +781,7 @@ export function createRain(water) {
   group.add(streakMesh)
 
   // ---- 2. 水面飞溅微波环 (Water Splash Rings) ----
-  const MAX_WATER_SPLASHES = 64
+  const MAX_WATER_SPLASHES = 384
   const waterSplashCenters = new Float32Array(MAX_WATER_SPLASHES * 3)
   const waterSplashProgress = new Float32Array(MAX_WATER_SPLASHES)
   const waterSplashRadius = new Float32Array(MAX_WATER_SPLASHES)
@@ -905,6 +811,8 @@ export function createRain(water) {
       uColor: { value: new THREE.Color('#E0F3FF') },
     },
     vertexShader: /* glsl */`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       attribute vec3 aCenter;
       attribute float aProgress;
       attribute float aRadius;
@@ -914,13 +822,15 @@ export function createRain(water) {
       void main() {
         vUv = uv;
         vProg = aProgress;
-        float curR = aRadius * sqrt(max(0.001, aProgress));
+        float curR = aRadius * (.055 + aProgress*(1.24-.295*aProgress));
         vec3 worldOffset = vec3(position.x * curR * 2.0, 0.001, position.z * curR * 2.0);
         vec4 worldPos = modelMatrix * vec4(aCenter + worldOffset, 1.0);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
+        #include <logdepthbuf_vertex>
       }
     `,
     fragmentShader: /* glsl */`
+      #include <logdepthbuf_pars_fragment>
       varying vec2 vUv;
       varying float vProg;
       uniform vec3 uColor;
@@ -929,11 +839,20 @@ export function createRain(water) {
         if (vProg >= 1.0) discard;
         float r = length((vUv - 0.5) * 2.0);
         if (r > 1.0) discard;
-        float ring = smoothstep(0.68, 0.88, r) * (1.0 - smoothstep(0.92, 1.0, r));
-        float inner = (1.0 - smoothstep(0.0, 0.68, r)) * 0.12;
-        float alpha = (ring * 0.85 + inner) * pow(1.0 - vProg, 1.2);
+        vec2 q = vUv*2. - 1.;
+        float theta = atan(q.y,q.x);
+        float radius = r + .012*sin(theta*5.+vProg*8.)+.009*sin(theta*11.-vProg*4.);
+        float w = clamp(fwidth(r)*.74, .024,.21);
+        float front = 1.-smoothstep(.0,w+.044,abs(radius-.86));
+        float wake = (1.-smoothstep(.0,w+.06,abs(radius-.58)))*smoothstep(.1,.34,vProg);
+        float shine = .40+.60*pow(abs(cos(theta+.68)),2.);
+        float crown = (1.-smoothstep(.0,.21,vProg))*(1.-smoothstep(.0,.54,r));
+        float alpha = ((front*.66+wake*.32)*shine+crown*.8)*pow(1.-vProg,1.65);
+        vec3 tint=mix(vec3(.095,.24,.31),uColor,smoothstep(-.48,.48,sin(theta+.8)+.4));
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(uColor, alpha);
+
+        #include <logdepthbuf_fragment>
+        gl_FragColor = vec4(tint, alpha);
       }
     `,
     transparent: true,
@@ -978,6 +897,8 @@ export function createRain(water) {
       uColor: { value: new THREE.Color('#D8EDF8') },
     },
     vertexShader: /* glsl */`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       attribute vec3 aCenter;
       attribute float aProgress;
       attribute float aRadius;
@@ -989,13 +910,15 @@ export function createRain(water) {
         vProg = aProgress;
         float curR = aRadius * (0.4 + 0.6 * sqrt(max(0.001, aProgress)));
         vec4 viewCenter = modelViewMatrix * vec4(aCenter, 1.0);
-        float bounceY = sin(aProgress * 3.14159) * 0.014;
+        float bounceY = sin(aProgress * 3.14159) * 0.006;
         vec2 offset = vec2(position.x * curR * 2.0, position.y * curR * 2.0 + bounceY);
         vec4 finalView = viewCenter + vec4(offset, 0.0, 0.0);
         gl_Position = projectionMatrix * finalView;
+        #include <logdepthbuf_vertex>
       }
     `,
     fragmentShader: /* glsl */`
+      #include <logdepthbuf_pars_fragment>
       varying vec2 vUv;
       varying float vProg;
       uniform vec3 uColor;
@@ -1007,6 +930,8 @@ export function createRain(water) {
         float shape = (1.0 - smoothstep(0.0, 0.95, r));
         float alpha = shape * pow(1.0 - vProg, 1.4) * 0.72;
         if (alpha < 0.01) discard;
+
+        #include <logdepthbuf_fragment>
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -1025,7 +950,7 @@ export function createRain(water) {
   // 飞溅分配指针
   let waterSplashCursor = 0
   let groundSplashCursor = 0
-  let lastRippleAt = 0
+  const splashLife=new Float32Array(MAX_WATER_SPLASHES)
 
   function triggerSplash(x, y, z, isWater) {
     if (isWater) {
@@ -1034,7 +959,10 @@ export function createRain(water) {
       waterSplashCenters[idx * 3 + 1] = y
       waterSplashCenters[idx * 3 + 2] = z
       waterSplashProgress[idx] = 0.0
-      waterSplashRadius[idx] = 0.012 + rand() * 0.008 // 毛毛雨：微型轻柔涟漪环
+      const energy=rand()**2
+      splashLife[idx]=.38+.48*energy
+      if(Math.abs(y-LAKE.level)<.009) water.rainImpact(x,z,.055+energy*.19)
+      waterSplashRadius[idx] = 0.016 + energy*.036
       waterSplashCursor = (waterSplashCursor + 1) % MAX_WATER_SPLASHES
     } else {
       const idx = groundSplashCursor
@@ -1042,7 +970,7 @@ export function createRain(water) {
       groundSplashCenters[idx * 3 + 1] = y
       groundSplashCenters[idx * 3 + 2] = z
       groundSplashProgress[idx] = 0.0
-      groundSplashRadius[idx] = 0.009 + rand() * 0.006 // 微弱地表溅润
+      groundSplashRadius[idx] = 0.002 + rand() * 0.004 // 微弱地表溅润
       groundSplashCursor = (groundSplashCursor + 1) % MAX_GROUND_SPLASHES
     }
   }
@@ -1051,54 +979,39 @@ export function createRain(water) {
   const points = group
   points.visible = false
 
-  function update(t, dt = 0.016, wind = 0.12) {
-    if (!group.visible) return
-    const step = Math.min(0.05, dt)
-    rainUniforms.uWind.value = wind
-    const slantX = (0.08 + wind * 0.22) * step
-    const now = performance.now()
-
-    // 1. 更新雨丝下落并进行地面/水面碰撞
-    for (let i = 0; i < N; i++) {
-      dropY[i] -= dropSpeeds[i] * step
-      dropX[i] += slantX
-
-      // 撞击判定
-      if (dropY[i] <= dropImpactY[i]) {
-        // 触发碰撞水花
-        triggerSplash(dropX[i], dropImpactY[i], dropZ[i], dropIsWater[i] === 1)
-
-        // 落在水面上时定期激发微风细雨涟漪
-        if (dropIsWater[i] === 1 && now - lastRippleAt > 95 && (i % 8 === 0)) {
-          if (water && typeof water.addRipple === 'function') {
-            water.addRipple(dropX[i], dropZ[i], 0.22)
-          }
-          lastRippleAt = now
+  function update(t, dt, wind, intensity=1) {
+    if(!group.visible) return
+    const step=Math.min(.075,dt)
+    const gust=wind+.12*Math.sin(t*1.83)+.06*Math.sin(t*3.45)
+    rainUniforms.uWind.value=gust
+    rainUniforms.uOpacity.value=.64*intensity
+    const drift=.08+gust*.22
+    const count=Math.round(N*intensity*(.88+.11*Math.sin(t*1.7)))
+    streakGeo.instanceCount=count
+    for(let i=0;i<count;i++) {
+      const speed=dropSpeeds[i]
+      const x=dropX[i]+=drift*step
+      const z=dropZ[i]
+      const hit=catchment.hit(x,z)
+      dropY[i]-=step*speed
+      if(dropY[i]<=Math.abs(hit) || x>.829) {
+        if(x<=.829 && dropY[i]+step*speed>=Math.abs(hit)-.004) {
+          triggerSplash(x,Math.abs(hit),z,hit<0)
         }
-
-        // 重新出生：严格限制在【云层正下方】Y: 0.72 ~ 0.76，与云底雨幡衔接
-        dropY[i] = 0.72 + rand() * 0.04
-        dropX[i] = (rand() - 0.5) * 1.64
-        dropZ[i] = (rand() - 0.5) * 1.08
-        const imp = getImpact(dropX[i], dropZ[i])
-        dropImpactY[i] = imp.y
-        dropIsWater[i] = imp.isWater ? 1 : 0
+        dropX[i]=rand()*1.64-.82
+        dropZ[i]=rand()*1.08-.54
+        dropY[i]=.728+rand()*.042
       }
-
-      // X/Z 边界回卷
-      if (dropX[i] > 0.83) dropX[i] = -0.83
-
-      // 同步位置缓存
-      centers[i * 3] = dropX[i]
-      centers[i * 3 + 1] = dropY[i]
-      centers[i * 3 + 2] = dropZ[i]
+      centers[3*i]=dropX[i]
+      centers[3*i+1]=dropY[i]
+      centers[3*i+2]=dropZ[i]
     }
     centerAttr.needsUpdate = true
 
     // 2. 更新水面飞溅环生命周期
     for (let i = 0; i < MAX_WATER_SPLASHES; i++) {
       if (waterSplashProgress[i] < 1.0) {
-        waterSplashProgress[i] += step / 0.22 // 0.22s 寿命
+        waterSplashProgress[i] += step / splashLife[i]
         if (waterSplashProgress[i] > 1.0) waterSplashProgress[i] = 1.0
       }
     }
@@ -1121,38 +1034,75 @@ export function createRain(water) {
   return { points, group, update }
 }
 
-export function createSnow(mats) {
-  const N = 420
-  const rand = rng(7)
-  const pos = new Float32Array(N * 3)
-  const seeds = new Float32Array(N * 2)
-  for (let i = 0; i < N; i++) {
-    pos[i * 3] = (rand() - 0.5) * 1.5
-    pos[i * 3 + 1] = 0.16 + rand() * 0.8
-    pos[i * 3 + 2] = (rand() - 0.5) * 0.7
-    seeds[i * 2] = rand() * 6.28
-    seeds[i * 2 + 1] = 0.05 + rand() * 0.06
+export function createSnow(catchment) {
+  const N=1640, rand=rng(74)
+  const pos=new Float32Array(N*3), seed=new Float32Array(N*3)
+  function spawn(i,initial=false) {
+    pos[3*i]=(rand()-.5)*1.64
+    pos[3*i+1]=initial?.16+rand()*.62:.728+rand()*.063
+    pos[3*i+2]=(rand()-.5)*1.08
   }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  const points = new THREE.Points(geo, mats.snowflake)
-  points.name = '降雪粒子'
-  points.frustumCulled = false
-  points.visible = false
+  for(let i=0;i<N;i++) {
+    spawn(i,true)
+    seed[3*i]=rand()*6.283
+    seed[3*i+1]=.062+rand()*.087
+    seed[3*i+2]=.26+.74*rand()**2
+  }
+  const geo=new THREE.BufferGeometry()
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3))
+  geo.setAttribute('flake',new THREE.BufferAttribute(seed,3))
+  const mat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{uTime:{value:0},uAmount:{value:0},uPixels:{value:720}},
+    vertexShader:`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec3 flake;
+      uniform float uTime,uPixels,uAmount;
+      varying float glow;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        float d=max(.04,-p.z);
+        float flutter=sin(uTime*(2.+flake.y*13.)+flake.x);
+        float diameter=.0011+.0031*flake.z;
+        gl_Position=projectionMatrix*p;
+        #include <logdepthbuf_vertex>
+        gl_PointSize=clamp(diameter*projectionMatrix[1][1]*uPixels*.5/d,1.65,12.);
+        glow=uAmount*(.62+.33*flake.z+.11*flutter)*smoothstep(.02,.19,d);
+      }`,
+    fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
+      varying float glow;
+      void main(){
+        float r=length(gl_PointCoord-.5)*2.;
+        float a=(1.-smoothstep(.16,1.,r))*glow;
+        if(a<.012) discard;
 
-  function update(t, dt, wind) {
-    if (!points.visible) return
-    for (let i = 0; i < N; i++) {
-      pos[i * 3 + 1] -= seeds[i * 2 + 1] * dt
-      pos[i * 3] += (Math.sin(t * 0.9 + seeds[i * 2]) * 0.03 + wind * 0.12) * dt
-      if (pos[i * 3 + 1] < 0.17) {
-        pos[i * 3 + 1] = 0.96
-        pos[i * 3] = (rand() - 0.5) * 1.5
-        pos[i * 3 + 2] = (rand() - 0.5) * 0.7
-      }
-      if (pos[i * 3] > 0.76) pos[i * 3] = -0.76
+        #include <logdepthbuf_fragment>
+        gl_FragColor=vec4(.93,.97,1.,a);
+      }`,
+  })
+  const points=new THREE.Points(geo,mat)
+  points.name='飘雪 · 缓降与旋流'
+  points.renderOrder=7
+  points.frustumCulled=false
+  points.visible=false
+  const size=new THREE.Vector2()
+  points.onBeforeRender=renderer=>{mat.uniforms.uPixels.value=renderer.getDrawingBufferSize(size).y}
+  function update(t,dt,wind,intensity) {
+    if(!points.visible) return
+    mat.uniforms.uTime.value=t
+    mat.uniforms.uAmount.value=intensity
+    const step=Math.min(.09,dt)
+    for(let i=0;i<N;i++){
+      const j=3*i,phi=seed[j]
+      const drift=wind*(.082+.054*Math.sin(t*.82+pos[j+2]*4))
+      const x=pos[j]+=step*(drift+.024*Math.sin(t*1.95+phi)+.015*Math.cos(phi+t*.51))
+      const z=pos[j+2]+=step*(.021*Math.cos(t*1.55+phi)+.012*Math.sin(t*.63+x*8))
+      pos[j+1]-=step*seed[j+1]*(1+.17*Math.cos(t*2.4+phi))
+      if(Math.abs(x)>.831 || Math.abs(z)>.552 || pos[j+1]<=Math.abs(catchment.hit(x,z))) spawn(i)
     }
-    geo.attributes.position.needsUpdate = true
+    geo.attributes.position.needsUpdate=true
   }
-  return { points, update }
+  return {points,update}
 }

@@ -10,9 +10,11 @@ import { rng } from './kit/textures.js'
 import { heightAt, slopeAt, pathDistance, LAKE, LAKE_FRONT_HALF, RIVER, RIVER_CURVE, riverHalfWidthAt, FALLS } from './terrain.js'
 import { softDisc } from './materials.js'
 
-export function applyWind(material, uniforms, amount = 0.032) {
+export function applyWind(material, uniforms, amount = 0.032, cap=false) {
   if (!material) return
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnow = uniforms.snow
+    shader.uniforms.uWet = uniforms.wet
     shader.uniforms.uTime = uniforms.time
     shader.uniforms.uWind = uniforms.wind
     shader.uniforms.uGust = uniforms.gust
@@ -34,10 +36,16 @@ export function applyWind(material, uniforms, amount = 0.032) {
         transformed.x += sway * w;
         transformed.z += cos(uTime * 1.6 + phase) * w * 0.5;
       #endif
-      vFoliageWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
-      vFoliageNormal = normalize(mat3(modelMatrix) * normal);
+      #ifdef USE_INSTANCING
+        vFoliageWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        vFoliageNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+      #else
+        vFoliageWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vFoliageNormal = normalize(mat3(modelMatrix) * normal);
+      #endif
     `)
     shader.fragmentShader = `
+      uniform float uSnow, uWet;
       varying vec3 vFoliageWorld;
       varying vec3 vFoliageNormal;
     ` + shader.fragmentShader
@@ -49,19 +57,30 @@ export function applyWind(material, uniforms, amount = 0.032) {
       float backlight = pow(max(0.0, dot(-viewDir, sunDir)), 2.8) * max(0.0, -dot(vFoliageNormal, sunDir));
       vec3 sssTrans = vec3(0.70, 0.95, 0.25) * backlight * 0.35;
       diffuseColor.rgb += sssTrans;
+      vec3 p=vFoliageWorld;
+      float pocket=.46+.19*sin(78.*p.x+121.*p.y)+.18*cos(153.*p.z-74.*p.y)+.09*sin(317.*p.x+163.*p.z);
+      float exposure=clamp(vFoliageNormal.y,0.,1.);
+      float limit=clamp(.9-.46*exposure-.33*pocket,.04,.88);
+      ${cap ? 'if(uSnow < limit) discard;' : ''}
+      float frost=smoothstep(limit,limit+.24,uSnow);
+      diffuseColor.rgb *= 1.-uWet*.23;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.865,.96)*(.76+.25*pocket),frost*(.28+.72*exposure));
+
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      roughnessFactor = 0.52;
+      roughnessFactor = mix(.56-.26*uWet,.88,uSnow);
     `)
   }
-  material.customProgramCacheKey = () => `wind-gust-foliage-${amount}`
+  material.customProgramCacheKey = () => `wind-gust-foliage-${amount}-${cap}`
 }
 
 // 原型图 3D 草叶风力扰动与背光透射着色器
 export function applyGrassWind(material, uniforms) {
   if (!material) return
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnow = uniforms.snow
+    shader.uniforms.uWet = uniforms.wet
     shader.uniforms.uTime = uniforms.time
     shader.uniforms.uWind = uniforms.wind
     shader.uniforms.uGust = uniforms.gust
@@ -83,9 +102,10 @@ export function applyGrassWind(material, uniforms) {
         transformed.x += windSway * tipFactor * (uWind + localGust * 1.6) * 0.015;
         transformed.z += cos(uTime * 2.8 + phase) * tipFactor * (uWind + localGust * 1.6) * 0.010;
       #endif
-      vGrassWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vGrassWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
     `)
     shader.fragmentShader = `
+      uniform float uSnow, uWet;
       varying vec3 vGrassWorld;
     ` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
@@ -95,6 +115,8 @@ export function applyGrassWind(material, uniforms) {
       vec3 viewDir = normalize(cameraPosition - vGrassWorld);
       float backlight = pow(max(0.0, dot(-viewDir, sunDir)), 2.0);
       diffuseColor.rgb += vec3(0.26, 0.46, 0.10) * backlight * 0.45;
+      float snowPatch=.51+.28*sin(vGrassWorld.x*63.)+.2*cos(vGrassWorld.z*79.);
+      diffuseColor.rgb=mix(diffuseColor.rgb*(1.-uWet*.28),vec3(.76,.855,.94),smoothstep(.16+.38*snowPatch,.9,uSnow));
     `)
   }
   material.customProgramCacheKey = () => 'grass-wind-sss-v1'
@@ -153,22 +175,22 @@ function broadleafCanopyGeometry() {
     [-0.045, 0.12, 0.020, 0.055],   // 伴生干叶团
   ]
 
-  const cardAngles = [
-    [0, 0, 0], [0.65, 0.85, 0.1], [-0.55, -0.75, 0.4],
-    [0.35, -0.65, -0.5], [-0.45, 0.55, 0.6], [0.75, -0.45, 0.5],
-    [0.15, 1.25, -0.3], [-0.45, -0.45, 0.55], [0.55, 0.35, -0.45],
-  ]
-
-  for (const [cx, cy, cz, cr] of clusterCenters) {
-    for (const [ax, ay, az] of cardAngles) {
-      const g = new THREE.PlaneGeometry(0.13, 0.13)
-      g.rotateX(ax)
-      g.rotateY(ay)
-      g.rotateZ(az)
-      const ox = cx + Math.sin(ay) * cr * 0.40
-      const oy = cy + Math.cos(ax) * cr * 0.30
-      const oz = cz + Math.sin(az) * cr * 0.40
-      g.translate(ox, oy, oz)
+  // Smaller curved sprays distributed around each branch end.
+  const scatter = rng(905)
+  for (const [cx,cy,cz,cr] of clusterCenters) {
+    for (let i=0;i<38;i++) {
+      const phi = i*2.39996
+      const y = 1-2*(i+0.5)/38
+      const span = Math.sqrt(1-y*y)
+      const radial = new THREE.Vector3(Math.cos(phi)*span,y,Math.sin(phi)*span)
+      const size = cr*(0.61+scatter()*0.56)
+      const g = new THREE.PlaneGeometry(size,size,2,2)
+      const p = g.attributes.position
+      p.setZ(4,size*0.18)
+      g.rotateZ(scatter()*Math.PI)
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),radial))
+      radial.multiplyScalar(cr*(0.42+scatter()*0.44))
+      g.translate(cx+radial.x,cy+radial.y+0.015,cz+radial.z)
       cards.push(g)
     }
   }
@@ -232,51 +254,38 @@ function createGrassTuftGeometry() {
 }
 
 // 原型图特征：逼真高山冷杉/云杉（独立上下法线多层锯齿下垂松针轮套）
-function createSpruceTier(radius, height, numBoughs = 8, droop = 0.045, segments = 24) {
-  const parts = []
-  // 1. 顶锥面：带有清晰朝上向外法线，直接捕捉阳光产生针叶高光
-  const topGeo = new THREE.BufferGeometry()
-  const verts = [], uvs = [], normals = [], indices = []
-  verts.push(0, height, 0); uvs.push(0.5, 1.0); normals.push(0, 1, 0)
-  for (let s = 0; s <= segments; s++) {
-    const frac = s / segments; const angle = frac * Math.PI * 2
-    const scallop = Math.cos(angle * numBoughs)
-    const r = radius * (0.80 + 0.20 * scallop)
-    const y = -droop * (r / radius)
-    verts.push(Math.cos(angle) * r, y, Math.sin(angle) * r)
-    uvs.push(frac, 0.0)
-    const nx = Math.cos(angle) * 0.6
-    const nz = Math.sin(angle) * 0.6
-    normals.push(nx, 0.55, nz)
+// Each whorl is a fan of tapering boughs. The folded spine catches rim light.
+function createSpruceTier(radius,height,count,droop,seed) {
+  const random = rng(seed+901)
+  const xyz=[], uv=[], index=[]
+  for (let i=0;i<count;i++) {
+    const angle = (i+random()*0.25)*Math.PI*2/count + seed*2.4
+    const reach = radius*(0.78+random()*0.34)
+    const fall = droop*(0.5+random())
+    const first = xyz.length/3
+    for (let row=0;row<=4;row++) {
+      const t = row/4
+      for (let k=-2;k<=2;k++) {
+        const side = k/2
+        const phi = angle+side*4.3/count*(1-t*0.46)
+        const r = reach*t*(1-0.38*side*side+(k%2)*0.06)
+        const y = height*(1-t)**1.6-fall*t+height*t*(0.19-0.35*Math.abs(side)+random()*0.14)
+        xyz.push(Math.cos(phi)*r,y,Math.sin(phi)*r)
+        uv.push(0.5+side*0.5,1-t)
+        const v = first+row*5+k+2
+        if (row && k>-2) {
+          index.push(v-6,v,v-1)
+          if (row>1) index.push(v-6,v-5,v)
+        }
+      }
+    }
   }
-  for (let s = 1; s <= segments; s++) indices.push(0, s, s + 1)
-  topGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
-  topGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  topGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  topGeo.setIndex(indices)
-  parts.push(topGeo)
-
-  // 2. 底部轮套：朝下法线，产生逼真的层间深邃阴影
-  const botGeo = new THREE.BufferGeometry()
-  const bVerts = [], bUvs = [], bNormals = [], bIndices = []
-  bVerts.push(0, -droop * 0.35, 0); bUvs.push(0.5, 0.5); bNormals.push(0, -1, 0)
-  for (let s = 0; s <= segments; s++) {
-    const frac = s / segments; const angle = frac * Math.PI * 2
-    const scallop = Math.cos(angle * numBoughs)
-    const r = radius * (0.76 + 0.18 * scallop)
-    const y = -droop * (r / radius)
-    bVerts.push(Math.cos(angle) * r, y, Math.sin(angle) * r)
-    bUvs.push(frac, 0.0)
-    bNormals.push(0, -1, 0)
-  }
-  for (let s = 1; s <= segments; s++) bIndices.push(0, s + 1, s)
-  botGeo.setAttribute('position', new THREE.Float32BufferAttribute(bVerts, 3))
-  botGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUvs, 2))
-  botGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bNormals, 3))
-  botGeo.setIndex(bIndices)
-  parts.push(botGeo)
-
-  return mergeGeometries(parts)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3))
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
 }
 
 function pineGeometry() {
@@ -298,13 +307,13 @@ function pineGeometry() {
 
   for (let i = 0; i < tiers.length; i++) {
     const { y, r, h, droop, boughs } = tiers[i]
-    const tierGeo = createSpruceTier(r, h, boughs, droop, 24)
-    tierGeo.translate(0, y, 0)
+    const tierGeo = createSpruceTier(r, h, boughs, droop, i)
+    tierGeo.translate(0, y + 0.055, 0)
     green.push(tierGeo)
 
     // 冬季积雪轮套
-    const snowGeo = createSpruceTier(r * 0.75, h * 0.55, boughs, droop * 0.45, 18)
-    snowGeo.translate(0, y + h * 0.45, 0)
+    const snowGeo = createSpruceTier(r * 0.88, h * 0.84, boughs, droop * 0.90, i)
+    snowGeo.translate(0, y + 0.063 + h * 0.16, 0)
     snow.push(snowGeo)
   }
 
@@ -376,14 +385,20 @@ export function createVegetation(mats, windUniforms) {
     if (s > 1.08) continue
     // 排除瀑布峡谷石壁核心内侧陡壁
     if (Math.abs(x - (-0.065)) < 0.075 && z > -0.34 && z < -0.14 && h > 0.20 && s > 0.50) continue
-    // 山体与高山草甸分布：在平缓台面 (s < 0.68) 和中央草甸山谷、山脊鞍部密集生长高山立体草丛
-    const isSaddlePass = (x >= 0.01 && x <= 0.22 && z >= -0.44 && z <= -0.08)
-    const isRightSaddle = (x >= 0.44 && x <= 0.76 && z >= -0.42 && z <= -0.16)
-    if (!isSaddlePass && !isRightSaddle && h > 0.21 && z < 0.02) {
-      if (s > 0.68 || h > 0.45 || rand() > 0.60) continue
+    // 排除山体与岩石断崖区域的过度密集草丛（杜绝绿毛梯田）
+    // 雄伟花岗岩主峰保持纯粹岩石质感，但中央绿色鞍部山谷 (Image 1 核心特征) 保留茂密草甸！
+    const isSaddlePass = (x >= 0.04 && x <= 0.20 && z >= -0.38 && z <= -0.10 && s < 0.65)
+    if (!isSaddlePass && h > 0.21 && z < 0.02) {
+      if (h > 0.29 || s > 0.36 || rand() > 0.09) continue
     }
     const sc = 0.82 + rand() * 0.38
-    grassSpots.push([x, z, h, sc])
+    // Spread the outer meadow to the exposed edges without changing the seed sequence.
+    const px=x+Math.sign(x)*Math.max(0,Math.abs(x)-.62)*.33
+    const pz=z+Math.max(0,z-.32)*.67
+    const py=heightAt(px,pz)
+    const margin=Math.min(.84-Math.abs(px),.56-pz)
+    const size=sc*(.5+.5*THREE.MathUtils.smoothstep(margin,.002,.044))
+    grassSpots.push([px,pz,py,py<.154 ? 0 : size])
   }
 
   const grassMesh = new THREE.InstancedMesh(tuftGeo, mats.grass, grassSpots.length)
@@ -404,14 +419,25 @@ export function createVegetation(mats, windUniforms) {
     p.set(x, h - 0.001, z)
     s.set(sc, sc * (0.9 + rand() * 0.25), sc)
     m.compose(p, q, s)
+    if((Math.abs(x+0.38)<0.066 && z>0.135 && z<0.25) || (z< -0.14 && Math.abs(x+0.065)<0.042)) m.makeTranslation(0,-0.20,0)
+    else if(Math.hypot(x+0.37,z-0.22)<0.105 || Math.hypot(x-0.015,z-0.03)<0.07) m.scale(new THREE.Vector3(0.64,0.48,0.64))
     grassMesh.setMatrixAt(i, m)
   })
   group.add(grassMesh)
   applyGrassWind(mats.grass, windUniforms)
 
   // ---- 2. 原型图草甸野花散点 (金黄毛茛、白菊、蓝铃、三叶草粉、虞美人) ----
-  const flowerGeo = new THREE.CircleGeometry(0.0048, 6)
-  flowerGeo.rotateX(-Math.PI / 2)
+  const petals=[]
+  for(let i=0;i<6;i++) {
+    const petal=new THREE.CircleGeometry(0.00165,7)
+    petal.scale(1.45,1,1)
+    petal.rotateX(-Math.PI/2)
+    petal.rotateZ(0.38)
+    petal.translate(0.0025,0,0)
+    petal.rotateY(i*Math.PI/3)
+    petals.push(petal)
+  }
+  const flowerGeo=mergeGeometries(petals)
   const flowerSpots = []
   const FLOWER_TARGET = 620
   for (let i = 0; i < grassSpots.length && flowerSpots.length < FLOWER_TARGET; i += 7) {
@@ -429,11 +455,20 @@ export function createVegetation(mats, windUniforms) {
     new THREE.Color('#FF729C'), // 三叶草粉红
     new THREE.Color('#FF5A18'), // 橙红虞美人
   ]
+  const stemGeo=new THREE.CylinderGeometry(0.00022,0.00033,0.023,5)
+  stemGeo.translate(0,-0.0115,0)
+  const stems=new THREE.InstancedMesh(stemGeo,mats.shrub,flowerSpots.length)
+  const centers=new THREE.InstancedMesh(new THREE.SphereGeometry(0.00145,7,4),new THREE.MeshStandardMaterial({color:0xffbc30}),flowerSpots.length)
+  group.add(stems,centers)
   flowerSpots.forEach(([x, z, y], i) => {
     q.setFromAxisAngle(axis, rand() * Math.PI * 2)
     p.set(x + (rand() - 0.5) * 0.008, y, z + (rand() - 0.5) * 0.008)
     s.setScalar(0.75 + rand() * 0.45)
     m.compose(p, q, s)
+    if((Math.abs(x+0.38)<0.066 && z>0.135 && z<0.25) || (z< -0.14 && Math.abs(x+0.065)<0.042)) m.makeTranslation(0,-0.20,0)
+    else if(Math.hypot(x+0.37,z-0.22)<0.105 || Math.hypot(x-0.015,z-0.03)<0.07) m.scale(new THREE.Vector3(0.64,0.48,0.64))
+    stems.setMatrixAt(i,m)
+    centers.setMatrixAt(i,m)
     flowerMesh.setMatrixAt(i, m)
     const col = flowerPalette[Math.floor(rand() * flowerPalette.length)]
     flowerMesh.setColorAt(i, col)
@@ -446,19 +481,19 @@ export function createVegetation(mats, windUniforms) {
     // 1. 左侧草甸与小屋林簇（为小屋与瀑布留出明亮通透的视野）
     [-0.62, 0.26, heightAt(-0.62, 0.26), 0.65], // 0: 粉红樱花树（小屋左侧）
     [-0.58, 0.36, heightAt(-0.58, 0.36), 0.62], // 小屋后方草坪
-    [-0.44, 0.40, heightAt(-0.44, 0.40), 0.60], // 小屋后方草坪
-    [-0.28, 0.38, heightAt(-0.28, 0.38), 0.58], // 小屋前方草坪
+    [-0.50, 0.416, heightAt(-0.50, 0.416), 0.60], // 小屋后方草坪
+    [-0.203, 0.409, heightAt(-0.203, 0.409), 0.58], // 小屋前方草坪
     [-0.64, 0.16, heightAt(-0.64, 0.16), 0.56], // 左侧草甸边缘
     [-0.14, 0.16, heightAt(-0.14, 0.16), 0.62], // 5: 小径分岔处的标志性独木林荫大树 (图一图二标志)
 
     // 2. 右侧草甸与湖畔林簇（错落点缀，绝无悬崖横插生长的怪诞现象）
-    [ 0.28, 0.08, heightAt( 0.28, 0.08), 0.64], // 小溪右岸草甸
-    [ 0.38, 0.12, heightAt( 0.38, 0.12), 0.66], // 7: 粉红樱花树（草甸中央点睛）
-    [ 0.48, 0.08, heightAt( 0.48, 0.08), 0.62], // 草甸林缘
-    [ 0.58, 0.12, heightAt( 0.58, 0.12), 0.60], // 草甸外缘
-    [ 0.52, 0.26, heightAt( 0.52, 0.26), 0.60], // 10: 粉红樱花树（湖畔草坡）
-    [ 0.62, 0.22, heightAt( 0.62, 0.22), 0.62], // 湖畔上方林缘
-    [ 0.42, 0.36, heightAt( 0.42, 0.36), 0.58], // 湖泊前方草坡
+    [0.265, 0.040, heightAt(0.265, 0.040), 0.64], // 小溪右岸草甸
+    [0.39, 0.065, heightAt(0.39, 0.065), 0.66], // 7: 粉红樱花树（草甸中央点睛）
+    [0.48, 0.08, heightAt(0.48, 0.08), 0.62], // 草甸林缘
+    [0.58, 0.12, heightAt(0.58, 0.12), 0.60], // 草甸外缘
+    [0.627, 0.328, heightAt(0.627, 0.328), 0.60], // 10: 粉红樱花树（湖畔草坡）
+    [0.62, 0.22, heightAt(0.62, 0.22), 0.62], // 湖畔上方林缘
+    [0.68, 0.415, heightAt(0.68, 0.415), 0.58], // 湖泊前方草坡
   ]
 
   const bCanopyGeo = broadleafCanopyGeometry()
@@ -486,37 +521,48 @@ export function createVegetation(mats, windUniforms) {
 
   // ---- 4. 原型图高山针叶松林（严格对齐目标参考图 media_1795059544712_5714ac76.jpg 孤峰高山松布局） ----
   const pineSpots = [
-    // 1. 左侧大断崖山脊与阶梯台面挺拔冷杉
-    [-0.58, -0.32, heightAt(-0.58, -0.32), 0.22], // 左侧外延高耸山脊挺拔松
-    [-0.46, -0.30, heightAt(-0.46, -0.30), 0.24], // 左峰上层平坦岩台冷杉
-    [-0.36, -0.24, heightAt(-0.36, -0.24), 0.22], // 左峰向阳中层石台冷杉
+    // 1. 左侧主峰山脊挺拔松
+    [-0.56, -0.30, heightAt(-0.56, -0.30), 0.23], // 左侧外延高耸山脊挺拔松
+    [-0.42, -0.24, heightAt(-0.42, -0.24), 0.24], // 左峰向阳岩台冷杉
+    [-0.30, -0.18, heightAt(-0.30, -0.18), 0.22], // 左峰前侧石台
 
     // 2. 瀑布跌水峭壁守护冷杉
-    [-0.15, -0.28, heightAt(-0.15, -0.28), 0.22], // 瀑布上方垭口守护冷杉
+    [-0.16, -0.26, heightAt(-0.16, -0.26), 0.22], // 瀑布上方垭口守护冷杉
 
-    // 3. 中央金字塔奇峰（原型图核心标志：金字塔奇峰台阶上的高山孤松）
+    // 3. 中央金字塔奇峰（图一核心标志：金字塔奇峰高台上的高山孤松）
     [-0.08, -0.42, heightAt(-0.08, -0.42), 0.22], // 金字塔岩台上的点睛孤松
 
-    // 4. 中央高山翠绿草甸山谷 (Weatherglass 原型图核心视觉焦点：绿草山谷中的两株挺拔冷杉)
-    [ 0.10, -0.24, heightAt( 0.10, -0.24), 0.27], // 绿草山谷中央挺立主冷杉 (高耸修长)
-    [ 0.16, -0.15, heightAt( 0.16, -0.15), 0.24], // 绿草山谷前缘次冷杉
+    // 4. 中央绿色鞍部山谷 (Image 1 核心视觉焦点：绿草垭口中的两株挺拔冷杉)
+    [0.11, -0.22, heightAt(0.11, -0.22), 0.26], // 垭口中央挺立主冷杉
+    [0.17, -0.14, heightAt(0.17, -0.14), 0.24], // 垭口前缘次冷杉
 
-    // 5. 右侧嶙峋主峰群（原型图最高主峰向阳台阶与山脊挺拔松）
-    [ 0.30, -0.24, heightAt( 0.30, -0.24), 0.25], // 右峰向阳宽阔绿台冷杉
-    [ 0.42, -0.22, heightAt( 0.42, -0.22), 0.23], // 右峰东侧绿台高山冷杉
-    [ 0.26, -0.30, heightAt( 0.26, -0.30), 0.22], // 右峰西北山脊松
+    // 5. 右侧嶙峋主峰群（图一：右侧主峰多重峰顶、山脊线挺拔松）
+    [0.28, -0.26, heightAt(0.28, -0.26), 0.25], // 右侧主峰山脊线标志性挺拔松
+    [0.44, -0.22, heightAt(0.44, -0.22), 0.23], // 右峰向阳侧翼高山冷杉
+    [0.58, -0.18, heightAt(0.58, -0.18), 0.20], // 右侧背景山脊过渡松
+    [0.68, -0.22, heightAt(0.68, -0.22), 0.18], // 右侧边缘山脊松
 
-    // 6. 右侧绿草鞍部与肩山冷杉
-    [ 0.50, -0.26, heightAt( 0.50, -0.26), 0.22], // 主峰与肩山之间的绿草鞍部松
-    [ 0.60, -0.22, heightAt( 0.60, -0.22), 0.20], // 右侧肩山山顶松
-    [ 0.68, -0.24, heightAt( 0.68, -0.24), 0.18], // 右侧边缘山脊松
-
-    // 7. 山脚与林地边缘冷杉
-    [-0.52,  0.08, heightAt(-0.52,  0.08), 0.18], // 小屋后侧林地边缘冷杉
+    // 6. 山脚过渡区冷杉
+    [-0.50, 0.08, heightAt(-0.50, 0.08), 0.18], // 小屋后侧林地边缘冷杉
     [-0.14, -0.06, heightAt(-0.14, -0.06), 0.18], // 跌水潭左岸山脚冷杉
-    [ 0.22, -0.02, heightAt( 0.22, -0.02), 0.18], // 河谷右岸平缓草坡冷杉
+    [0.09, -0.06, heightAt(0.09, -0.06), 0.18], // 跌水潭右岸山脚冷杉
   ]
 
+  // Leave a central clearing and a clear sightline to the falls.
+  for (let i=pineSpots.length-1;i>=0;i--) {
+    const [x,z,h] = pineSpots[i]
+    if (h>0.41 || slopeAt(x,z)>2.15) pineSpots.splice(i,1)
+  }
+  const grove = rng(482)
+  for (let i=0;i<900 && pineSpots.length<122;i++) {
+    const x = grove()*1.56-0.78, z = grove()*0.46-0.39
+    if (Math.abs(x+0.065)<0.095 || insideWaterChannel(x,z,0.04)) continue
+    const h = heightAt(x,z)
+    if (h>0.425 || h<0.168 || slopeAt(x,z)>2.35) continue
+    const size = (0.080+grove()*0.113)*(1.17-h)
+    if (pineSpots.some(([px,pz,,sc])=>Math.hypot(px-x,pz-z)<(size+sc)*0.205)) continue
+    pineSpots.push([x,z,h,size])
+  }
   const { green: pGreenGeo, snow: pSnowGeo, trunk: pTrunkGeo } = pineGeometry()
   const PN = pineSpots.length
   const pineMesh = new THREE.InstancedMesh(pGreenGeo, mats.pine, PN)
@@ -526,14 +572,14 @@ export function createVegetation(mats, windUniforms) {
   snowMesh.name = '松针积雪'
   pineMesh.castShadow = true
   pineMesh.receiveShadow = true
-  snowMesh.castShadow = true
+  snowMesh.castShadow = false
   snowMesh.receiveShadow = true
   pineTrunkMesh.castShadow = true
 
   pineSpots.forEach(([x, z, h, sc], i) => {
     q.setFromAxisAngle(axis, rand() * Math.PI * 2)
-    p.set(x, h - 0.005, z)
-    s.set(sc * 1.15, sc * 0.95, sc * 1.15)
+    p.set(x, h - 0.012, z)
+    s.set(sc * 0.88, sc * 1.04, sc * 0.88)
     m.compose(p, q, s)
     pineMesh.setMatrixAt(i, m)
     snowMesh.setMatrixAt(i, m)
@@ -555,6 +601,10 @@ export function createVegetation(mats, windUniforms) {
     if (e < 1.10) continue
     shrubSpots.push([x, z, h, 0.65 + rand() * 0.7])
   }
+  for(let i=shrubSpots.length-1;i>=0;i--){
+    const [x,z]=shrubSpots[i]
+    if(Math.hypot(x+0.365,z-0.196)<0.115) shrubSpots.splice(i,1)
+  }
   const shrubMesh = new THREE.InstancedMesh(shrubGeo, mats.shrub, shrubSpots.length)
   shrubMesh.name = '河滩灌木'
   shrubMesh.castShadow = true
@@ -569,7 +619,7 @@ export function createVegetation(mats, windUniforms) {
 
   applyWind(mats.broadleaf, windUniforms, 0.022)
   applyWind(mats.pine, windUniforms, 0.030)
-  applyWind(mats.pineSnow, windUniforms, 0.030)
+  applyWind(mats.pineSnow, windUniforms, 0.030,true)
 
   // ---- 6. 原型图特征：四周地质截面边缘悬垂天然须根 ----
   const rootStrands = []
@@ -607,8 +657,11 @@ export function createVegetation(mats, windUniforms) {
     group.add(rootMesh)
   }
 
-  // ---- 7. 草甸林下贴地软影 (仅针对平缓草甸阔叶树，高山松由 Three.js 动态阴影贴图精确投射，杜绝山壁悬空黑斑) ----
-  const allTrees = broadleafSpots.map(([x, z, h, sc]) => ({ x, z, h, sc }))
+  // ---- 7. 林下贴地软影 ----
+  const allTrees = [
+    ...broadleafSpots.map(([x, z, h, sc]) => ({ x, z, h, sc })),
+    ...pineSpots.map(([x, z, h, sc]) => ({ x, z, h, sc })),
+  ]
   const shadowMat = new THREE.MeshBasicMaterial({
     name: '林下 · 贴地软影', map: softDisc(), color: '#0E1718',
     transparent: true, opacity: 0.36, depthWrite: false,
@@ -639,19 +692,10 @@ export function createVegetation(mats, windUniforms) {
   }
   rockGeo.computeVertexNormals()
   const rocks = [
-    // Weatherglass 原型图标志性巨石：
-    // 1. 右侧最高主峰峰顶标志性停栖巨石 (Summit Boulder - 严格对齐原型图主峰角下的巨型花岗岩)
-    [ 0.31, -0.32, 0.034],
-    // 2. 左侧大断崖山体上层石阶台地坐石
-    [-0.44, -0.30, 0.028],
-    // 3. 中央翠绿草甸山谷中的自然高山卵石 (与挺拔双冷杉相映成趣)
-    [ 0.12, -0.22, 0.030],
-    [ 0.07, -0.28, 0.024],
-
-    // 小屋周边与山林散石（为小屋门前草地、小径与前院留出开阔视野）
+    // 参考图 media_1794984441540_d85b9858.jpg 小屋周边与山林散石（为小屋门前草地、小径与前院留出开阔视野）
     [-0.46, 0.14, 0.036], // 小屋后侧山崖边的风化花岗岩
     [-0.30, 0.08, 0.030], // 小屋右上林地边缘自然圆石
-    [0.14, 0.26, 0.024], // 湖畔入水口滩头自然半浸水汀石
+    [0.14, 0.26, 0.024], // 湖畔入水口滩头自然半浸水汀石（替换原先湖中央突兀的几何块）
     [-0.44, 0.28, 0.032], // 小屋左下侧近林缘散石
     [0.10, 0.12, 0.025],
     [0.04, 0.16, 0.022],
@@ -663,12 +707,12 @@ export function createVegetation(mats, windUniforms) {
     [-0.024, -0.115, 0.018],
     [-0.036, -0.148, 0.016],
     // 严格贴合设计图一：风化散石仅自然散落于山脚草甸与林地边缘，瀑布悬崖保持纯粹整洁的石阶建筑体量
-    [-0.42,  0.08, 0.024], // 小屋后方山脚石
-    [-0.32,  0.02, 0.026], // 左侧山脚林缘坐石
-    [-0.22,  0.04, 0.022], // 瀑布左侧山脚基座石
-    [ 0.18,  0.01, 0.024], // 绿色山谷出口山脚平缓草地基石
-    [ 0.24, -0.04, 0.022], // 右峰山脚草地基石
-    [ 0.36, -0.08, 0.022], // 右侧缓坡基座石
+    [-0.42, 0.08, 0.024], // 小屋后方山脚石
+    [-0.32, 0.02, 0.026], // 左侧山脚林缘坐石
+    [-0.22, 0.04, 0.022], // 瀑布左侧山脚基座石
+    [0.18, 0.01, 0.024], // 绿色山谷出口山脚平缓草地基石
+    [0.24, -0.04, 0.022], // 右峰山脚草地基石
+    [0.36, -0.08, 0.022], // 右侧缓坡基座石
     // 峡谷深切沟渠左陡岸卵石 (离水流中心线距离 > 0.045m)
     [-0.078, -0.018, 0.016],
     [-0.058, 0.028, 0.016],
@@ -698,10 +742,20 @@ export function createVegetation(mats, windUniforms) {
     if (heightAt(x, z) > 0.22 || slopeAt(x, z) > 0.35) continue // 仅散落于平缓草甸，决不挂在陡峭悬崖上
     rocks.push([x, z, 0.008 + rand() * 0.020])
   }
+  for (let j=0;j<94;j++) {
+    const a = grove()*Math.PI*2
+    const d = 0.96 + grove()*0.09
+    const x = LAKE.x + LAKE.rx*d*Math.cos(a), z = LAKE.z + LAKE.rz*d*Math.sin(a)
+    if (z<0.535 && z>0.13 && Math.cos(a*7)>-0.42) rocks.push([x,z,0.006+grove()**2*0.023])
+  }
+  for(let i=rocks.length-1;i>=0;i--) {
+    const [x,z]=rocks[i]
+    if(z<0.18 && z>-0.16 && insideWaterChannel(x,z,0.021)) rocks.splice(i,1)
+  }
   const rockMesh = new THREE.InstancedMesh(rockGeo, mats.rock, rocks.length)
   rocks.forEach(([x, z, size], i) => {
     q.setFromAxisAngle(axis, rand() * Math.PI * 2)
-    p.set(x, heightAt(x, z) + size * 0.14, z)
+    p.set(x, heightAt(x, z) - size * 0.085, z)
     s.set(size, size, size)
     m.compose(p, q, s)
     rockMesh.setMatrixAt(i, m)
@@ -782,8 +836,8 @@ export function createVegetation(mats, windUniforms) {
     const spring = season === 'spring'
 
     // 1. 松树积雪与野花显示
-    snowMesh.visible = winter
-    flowerMesh.visible = !winter
+    snowMesh.visible = windUniforms.snow.value>.08
+    flowerMesh.visible = stems.visible = centers.visible = !winter
     // 冬季大雪压顶，草丛与低矮灌木深埋厚雪之下
     grassMesh.visible = !winter
     shrubMesh.visible = !winter
@@ -842,5 +896,10 @@ export function createVegetation(mats, windUniforms) {
   }
 
   updateSeason('spring')
-  return { group, updateSeason }
+  function setSnow(amount,wet) {
+    windUniforms.snow.value=amount
+    windUniforms.wet.value=wet
+    snowMesh.visible=amount>.055
+  }
+  return { group, updateSeason, setSnow, pineMesh, broadCanopyMesh }
 }

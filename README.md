@@ -1,4 +1,4 @@
-# 生态缸 (Seasons Terrarium)
+# Bottled Skies · 一罐天空
 
 > 基于 WebGL / Three.js 打造的高精细度、纯过程化生成（Procedural Generation）、具备物理模拟与交互特性的桌面四季微缩生态玻璃箱。
 
@@ -83,7 +83,7 @@
 ## 📂 项目结构
 
 ```text
-seasons-terrarium/
+bottled-skies/
 ├── public/                 # 网站图标与公共静态资源
 │   ├── favicon.svg         # 生态缸矢量图标
 │   └── favicon.ico         # 网站标准 ICO

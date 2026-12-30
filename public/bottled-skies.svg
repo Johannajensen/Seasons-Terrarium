@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Bottled Skies · 一罐天空">
+<defs>
+ <linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#0c2043"/><stop offset=".44" stop-color="#235789"/><stop offset=".69" stop-color="#8b99ce"/><stop offset=".88" stop-color="#ffd194"/></linearGradient>
+ <linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fffde5"/><stop offset=".22" stop-color="#ffc878"/><stop offset=".45" stop-color="#fff4c2"/><stop offset=".72" stop-color="#cf904c"/><stop offset="1" stop-color="#fff4b7"/></linearGradient>
+ <linearGradient id="rim"><stop stop-color="#85c7dd"/><stop offset=".22" stop-color="#fcfff4"/><stop offset=".57" stop-color="#82c6d6"/><stop offset="1" stop-color="#fff6ce"/></linearGradient>
+ <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#76eadd"/><stop offset=".45" stop-color="#277e9f"/><stop offset="1" stop-color="#102e52"/></linearGradient>
+ <radialGradient id="shine"><stop stop-color="#ffdca0" stop-opacity=".72"/><stop offset="1" stop-color="#ffbb76" stop-opacity="0"/></radialGradient>
+ <path id="jar" d="M81 44v15c0 13-45 18-45 68v63q0 47 47 47h90q47 0 47-47v-63c0-50-45-55-45-68V44Z"/>
+ <clipPath id="inside"><use href="#jar"/></clipPath>
+ <path id="pine" d="M0 0-8 21-5 20-13 34-8 33-17 48-2 46-2 53H2V46L17 48 8 33 13 34 5 20 8 21Z"/>
+ <path id="star" d="M0-13 Q1-1 10 0 Q1 1 0 13 Q-1 1-10 0 Q-1-1 0-13" fill="#ffedb2"/>
+</defs>
+<path d="M85 40 81 22Q80 15 89 15H167Q176 15 175 22L171 40" fill="#99613d" stroke="url(#gold)" stroke-width="5"/>
+<path d="M94 21h66l-2 8H94" fill="#edba73"/><path d="M107 19v8m17-5v9m20-13v6" stroke="#bb8150" stroke-width="3"/>
+<g clip-path="url(#inside)">
+ <use href="#jar" fill="url(#sky)"/>
+ <circle cx="152" cy="97" r="52" fill="url(#shine)" opacity=".48"/>
+ <path d="M160 71a25 25 0 1 0 14 40A24 24 0 0 1 160 71" fill="#ffedb0"/>
+ <use href="#star" x="101" y="91"/><use href="#star" transform="translate(186 96) scale(.55)"/>
+ <g fill="#fff7d2"><circle cx="82" cy="102" r="2.5"/><circle cx="120" cy="72" r="2"/><circle cx="118" cy="112" r="1.8"/><circle cx="181" cy="119" r="2"/></g>
+ <path d="m12 170 76-63 40 40 24-18 15 11 42-32 32 57v35H12" fill="#52789b"/>
+ <path d="m37 169 53-61 14 17 6 1 37 46Z" fill="#184767"/>
+ <path d="m65 136 25-28 14 17 6 1 11 14-23-14-3 5-8-9-7 10-2-4Z" fill="#c9f3ed"/>
+ <path d="M20 137Q99 173 136 163T232 124V215H25" fill="#176076"/>
+ <path d="M26 167H227V241H26" fill="url(#lake)"/>
+ <path d="m126 169 51 1-29 4 39 4-54 3 24 3-42 3 20 4-36 1 22-6-11-4 36-5-18-2 18-3Z" fill="#ffe6a5"/>
+ <path d="M35 153Q88 154 116 176L88 185 30 182M229 143Q207 158 177 173L222 186" fill="#103045"/>
+ <g fill="#092b41"><use href="#pine" x="59" y="120"/><use href="#pine" transform="translate(81 140) scale(.72)"/><use href="#pine" transform="translate(199 124) scale(.93)"/><use href="#pine" transform="translate(180 143) scale(.5)"/></g>
+ <path fill="#703d30" d="M88 158l14-14 15 14v13H88Z"/><path d="M83 160l19-19 20 19" stroke="#fff0ba" stroke-width="4" fill="none"/>
+ <circle fill="url(#shine)" cx="102" cy="163" r="21"/><path fill="#fff5bc" d="M98 159h8v9h-8z"/>
+ <path d="M12 185q52-4 116 18 45 16 101-5v49H12" fill="#0b2943"/>
+ <path d="M28 208q51 22 105-1t99-26" stroke="#6cd6cd" fill="none" stroke-width="4"/>
+ <use href="#star" transform="translate(158 215) scale(.7)"/>
+</g>
+<use href="#jar" stroke="url(#rim)" stroke-width="6" fill="none"/>
+<path d="M49 144v-16q0-20 14-33m140 104q-2 21-28 24" fill="none" stroke="white" opacity=".62" stroke-linecap="round" stroke-width="5"/>
+<rect x="68" y="35" width="120" height="16" rx="8" fill="#21344b" stroke="url(#gold)" stroke-width="5"/>
+<path d="M81 44h44" stroke="#fff4bc" stroke-width="3" stroke-linecap="round"/>
+<use href="#star" transform="translate(211 55) scale(1.4)"/><use href="#star" x="34" y="83"/><use href="#star" transform="translate(51 54) scale(.56)"/>
+</svg>

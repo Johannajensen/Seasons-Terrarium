@@ -180,7 +180,7 @@ proxyServer.on('error', (error) => {
 proxyServer.listen(publicPort, publicHost, () => {
   const port = proxyServer.address().port
   console.log('\n========================================')
-  console.log(' 四季生态箱已启动，局域网内其他设备可访问')
+  console.log(' Bottled Skies · 一罐天空已启动，局域网内其他设备可访问')
   console.log('========================================')
   console.log(` 本机访问:   http://localhost:${port}/`)
   for (const list of Object.values(networkInterfaces())) {
