@@ -14,6 +14,7 @@ const ICONS = {
 const paths = {
   drive:'M4 11 6 5h12l2 6M3 11h18v7H3Zm3 3h2m8 0h2M5 18v2m14-2v2',
   coast:'M2 17q2 2 5 0t5 0 5 0 5 0M4 13h9V3Zm12-7v7h5Z',
+  faroe:'M2 18q3 2 6 0t6 0 6 0M3 16l4-10 4 4 3-6 5 12',
   valley:'M2 19 9 5l7 14Zm11-6 4-6 6 12h-4M6 11l3 1 2-2',
   spring:'M4 20 16 8M7 17C0 6 14 6 20 3c1 10-2 19-13 14Z',
   moon:'M20.8 14.2A9.2 9.2 0 0 1 9.8 3.1a9.2 9.2 0 1 0 11 11.1Z',
@@ -83,8 +84,20 @@ function createWindAudio() {
 }
 
 export function createHUD({ container, signal, settings, apply, climate, onTool, onReset, onTime, world, onWorld, views=valleyViews, driving=false }) {
-  const coast=world==='coast'
-  const tools=coast?TOOLS.map(t=>({...t,hint:t.hint.replace('湖面','海面').replace('树冠与水波泛起涟漪','海面泛起波纹').replace('草甸','岸边')})):TOOLS
+  const coast=world==='coast', faroe=world==='faroe'
+  const hudSeasons=faroe?[
+    ['spring','春','spring',6,'#cce5a4'], ['summer','夏','clear',11,'#a9dca8'],
+    ['autumn','秋','autumn',8,'#e6b67c'], ['winter','冬','snow',3,'#b5def7'],
+  ]:seasons
+  const hudWeather=faroe?[
+    ['clear','晴朗',0], ['wind','疾风',-2], ['cloudy','低云',-1], ['rain','风雨',-2], ['snow','寒雪',-4],
+  ]:weather
+  const tools=faroe?[
+    { id: 'hand', name: '观察', hint: '拖动旋转 · 滚轮缩放 · 点击海面激起大西洋涌浪' },
+    { id: 'wind', name: '唤风', hint: '滑动鼠标掀起北大西洋疾风，瀑布与海浪随风偏斜翻涌' },
+    { id: 'cloudy', name: '造云', hint: '在天顶点击聚拢低矮云层 · 可鼠标揪住云角拉扯形变' },
+    { id: 'mist', name: '生雾', hint: '点击海面或草坡，泛起北大西洋低矮山雾' },
+  ]:coast?TOOLS.map(t=>({...t,hint:t.hint.replace('湖面','海面').replace('树冠与水波泛起涟漪','海面泛起波纹').replace('草甸','岸边')})):TOOLS
   const style = document.createElement('style')
   style.textContent = `
 .th-root,.th-restore{--ink:#fff8e9;--muted:#d2cebf;--accent:#cce5a4;--edge:clamp(16px,2.3vw,42px);font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);position:absolute;z-index:20}
@@ -201,14 +214,14 @@ button.th-restore{right:var(--edge);opacity:.65}
         <div>Bottled Skies<small>一罐天空</small></div>
       </div>
       <div class="seasons center glass" role="group" aria-label="季节">
-        ${seasons.map(([id,name,icon],i)=>`<button data-season="${id}" title="${name}季 · ${'QWER'[i]}">${ICONS[icon]}${name}</button>`).join('')}
+        ${hudSeasons.map(([id,name,icon],i)=>`<button data-season="${id}" title="${name}季 · ${'QWER'[i]}">${ICONS[icon]}${name}</button>`).join('')}
       </div>
       <div class="actions glass">${iconButton('soundOff','环境音')}${iconButton('fullscreen','全屏')}${iconButton('hide','隐藏界面 · H')}</div>
     </div>
     <div class="glass worlds" role="group" aria-label="切换世界" ${onWorld?'':'hidden'}>
       <button data-world="valley">${ICONS.valley}山湖</button>
-      <button data-world="coast">${ICONS.coast}海岛</button>
-      ${coast?'<button class="drive">'+ICONS.drive+'环岛兜风</button>':''}
+      <button data-world="coast">${ICONS.coast}马德拉岛</button>
+      <button data-world="faroe">${ICONS.faroe}法罗群岛</button>
     </div>
     <div class="bottom bar">
       <div class="clock glass">
@@ -221,7 +234,7 @@ button.th-restore{right:var(--edge);opacity:.65}
         <button class="view" aria-expanded="false">${ICONS.view}视角</button>
       </div>
       <div class="forecast glass"><button aria-expanded="false" title="切换天气 · T"></button></div>
-      <div class="popup glass" hidden>${weather.map(([id,name])=>`<button data-weather="${id}">${ICONS[id]}${name}</button>`).join('')}</div>
+      <div class="popup glass" hidden>${hudWeather.map(([id,name])=>`<button data-weather="${id}">${ICONS[id]}${name}</button>`).join('')}</div>
       <div class="views popup glass" hidden>${views.map(([id,name])=>`<button data-view="${id}">${ICONS[id==='home'?'reset':'view']}${name}</button>`).join('')}</div>
       <div class="hint" role="status" hidden></div>
     </div>`
@@ -234,20 +247,7 @@ button.th-restore{right:var(--edge);opacity:.65}
   const get = q => root.querySelector(q)
   const forecast = get('.forecast button'), play = get('.play'), slider = get('input')
   const hint = get('.hint'), sound = get('.soundOff')
-  const ride=get('.drive')
-  function setDrive(active){
-    if(!ride)return
-    driving=active
-    ride.innerHTML=ICONS.drive+(active?'回到全景':'环岛兜风')
-    ride.setAttribute('aria-pressed',String(active))
-  }
-  setDrive(driving)
-  if(ride)ride.onclick=()=>{
-    menu()
-    selectTool('hand',false)
-    setDrive(!driving)
-    onReset(driving?'drive':null)
-  }
+  function setDrive(){}
   const menus = [[forecast,get('.popup')],[get('.view'),get('.views')]]
   let timer, autoTime = false
   function menu(active) {
@@ -283,8 +283,8 @@ button.th-restore{right:var(--edge);opacity:.65}
     return settings.weather==='clear' && (settings.time<5.7 || settings.time>=18.5) ? 'moon' : settings.weather
   }
   function refresh() {
-    const [,season,,temp,color] = seasons.find(([id])=>id===settings.season)
-    const [id,name,offset] = weather.find(([id])=>id===settings.weather)
+    const [,season,,temp,color] = hudSeasons.find(([id])=>id===settings.season)
+    const [id,name,offset] = hudWeather.find(([id])=>id===settings.weather)
     root.style.setProperty('--accent',color)
     forecast.dataset.icon=skyIcon()
     forecast.innerHTML = `${ICONS[forecast.dataset.icon]}<span><b>${temp+offset}°C</b><span class="minor">${season}季 · ${name}</span></span>${ICONS.up}`

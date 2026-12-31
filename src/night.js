@@ -3,10 +3,15 @@ import { heightAt, LAKE } from './terrain.js'
 
 const smooth = THREE.MathUtils.smoothstep
 const tau = Math.PI * 2
-export function solarTime(hour) {
+export function solarTime(hour, season = 'spring', world = 'valley') {
   const phase = (hour - 6) * tau / 24
-  const elevation = Math.sin(phase)
-  const day = smooth(elevation, -.19, .24)
+  let elevation = Math.sin(phase)
+  if (world === 'faroe') {
+    // 62°N Faroe photoperiod: ~20h white-night summer, ~5.5h low winter sun
+    const decl = { summer: 0.44, spring: 0.06, autumn: -0.06, winter: -0.44 }[season] ?? 0
+    elevation = Math.sin(phase) * 0.72 + decl
+  }
+  const day = smooth(elevation, world === 'faroe' && season === 'summer' ? -0.24 : -0.19, 0.24)
   const twilight = Math.exp(-((elevation - .035) ** 2) / .033)
   const night = 1 - smooth(elevation, -.36, .015)
   const moon = new THREE.Vector3(.25 + .38 * Math.cos(phase), .48 - .425 * elevation, -.535)
@@ -14,19 +19,23 @@ export function solarTime(hour) {
 }
 
 // A miniature sky behind the ridgeline. Clouds pass in front of both discs.
-export function createNight(cabin, coast = false) {
+export function createNight(cabin, world = 'valley') {
+  const coast = world === 'coast'
+  const faroe = world === 'faroe'
+  const bay = coast || faroe
   const group = new THREE.Group()
   group.name = '山野 · 昼夜'
   const uniforms = {
     moment: { value: 0 }, moon: { value: new THREE.Vector3(0, 0, -1) }, solar: { value: new THREE.Vector3(0, 0, -1) },
-    light: { value: new THREE.Vector4() }, visibility: { value: 1 }, bugs: { value: 0 }
+    light: { value: new THREE.Vector4() }, visibility: { value: 1 }, bugs: { value: 0 }, aurora: { value: 0 }
   }
   // True 3D world-space sky dome so distant peaks, stars, sun & moon track camera pitch, yaw & zoom naturally.
   const dome = new THREE.PlaneGeometry(2, 2)
   uniforms.flash = { value: 0 }
   uniforms.veranda = { value: 0 }
+  const defines = faroe ? { FAROE: 1, BAY: 1 } : coast ? { BAY: 1 } : {}
   const sky = new THREE.Mesh(dome, new THREE.ShaderMaterial({
-    depthTest: false, depthWrite: false, uniforms, defines: coast ? { BAY: 1 } : {},
+    depthTest: false, depthWrite: false, uniforms, defines,
     vertexShader: `
       varying vec3 vWorldRay;
       void main(){
@@ -37,7 +46,7 @@ export function createNight(cabin, coast = false) {
     fragmentShader: `
       varying vec3 vWorldRay;
 
-      uniform float flash,veranda;
+      uniform float flash,veranda,aurora;
       uniform vec4 light;
       uniform float moment,visibility;
       uniform vec3 moon,solar;
@@ -95,6 +104,18 @@ export function createNight(cabin, coast = false) {
         }
         if(n>.001 && visibility>.001){
           col+=visibility*n*smoothstep(-.16,.14,elev)*(stars(dir,26.)+stars(dir+.31,42.)*.55);
+          #ifdef FAROE
+          if(aurora>.01 && elev>-.08){
+            float az=atan(dir.x,-dir.z);
+            float sweep=sin(az*2.6+moment*.15+sin(az*5.5-moment*.09)*.5);
+            float cur1=exp(-pow((elev-.045-.042*sweep)*14.,2.));
+            float cur2=exp(-pow((elev-.115+.036*cos(az*3.8-moment*.12))*11.,2.));
+            float rays=.55+.45*noise(vec2(az*24.+moment*.25,elev*7.));
+            float mask=smoothstep(-.06,.02,elev)*(1.-smoothstep(.24,.52,elev))*smoothstep(2.4,.2,abs(az));
+            vec3 emerald=mix(vec3(.14,.98,.62),vec3(.58,.32,.98),smoothstep(.04,.22,elev));
+            col+=emerald*(cur1*.92+cur2*.65)*rays*mask*aurora*n*visibility*1.05;
+          }
+          #endif
           vec3 mDir=normalize(moon);
           vec3 mRight=normalize(cross(vec3(0.,1.,0.),mDir));
           vec3 mUp=cross(mDir,mRight);
@@ -111,13 +132,35 @@ export function createNight(cabin, coast = false) {
         vec3 blue=mix(vec3(.82,.89,.87),vec3(.24,.51,.72),h);
         blue=mix(vec3(.55,.65,.73),blue,visibility);
         col=mix(col,blue,day*(1.-dusk));
-        #ifdef BAY
+        #ifdef FAROE
+        float horizon=-.158;
+        float az=atan(ring.x,ring.y);
+        // Discrete tilted basalt neighbor islands (Kunoy / Kalsoy / Streymoy) separated by North Atlantic sound channels.
+        float isl1=exp(-pow((az+.92)/.42,2.))*(.078+.038*sin(az*5.5+1.2))*smoothstep(-.62,-.45,az);
+        float isl2=exp(-pow((az-2.05)/.48,2.))*(.095+.042*noise(ring*5.))*smoothstep(.55,.82,abs(az-2.05)*1.4);
+        float isl3=exp(-pow((az+2.35)/.36,2.))*(.084+.032*abs(noise(ring*8.+3.)));
+        float farIslands=max(isl2,isl3)*(.82+.18*ringFbm(ring,4.2,vec2(3.1,7.4)));
+        float nearIsland=(exp(-pow((az-2.62)/.24,2.))+exp(-pow((az+1.45)/.26,2.)))*.072*(.75+.25*noise(ring*11.+2.1));
+        vec3 isleFarCol=mix(vec3(.036,.095,.18),vec3(.42,.58,.68),day)+dusk*vec3(.24,.06,-.03);
+        vec3 isleNearCol=mix(vec3(.038,.098,.185),vec3(.25,.42,.52),day)+dusk*vec3(.22,.05,-.04);
+        col=mix(col,isleFarCol,.58*(1.-smoothstep(horizon+farIslands-.003,horizon+farIslands+.003,elev)));
+        col=mix(col,isleNearCol,.76*(1.-smoothstep(horizon+nearIsland-.0025,horizon+nearIsland+.0025,elev)));
+        vec3 tide=mix(vec3(.022,.068,.14),vec3(.12,.38,.54),day)+dusk*vec3(.20,.05,.02);
+        float band=smoothstep(-.46,-.14,elev);
+        tide=mix(tide,col,band*.50);
+        col=mix(tide,col,smoothstep(horizon-.008,horizon+.004,elev));
+        #elif defined(BAY)
         float horizon=-.165;
-        float head=.048*ringFbm(ring,2.2,vec2(8.,3.))+.018*noise(ring*9.+17.);
-        head*=smoothstep(.15,.75,abs(ring.x));
-        vec3 distant=mix(vec3(.047,.12,.22),vec3(.265,.593,.68),day);
-        distant+=dusk*vec3(.35,.039,-.063);
-        col=mix(col,distant,.5*(1.-smoothstep(horizon+head-.004,horizon+head+.004,elev)));
+        float coastMask=smoothstep(.12,.72,abs(ring.x));
+        float headFar=(.055*ringFbm(ring,2.6,vec2(6.5,2.1))+.022*abs(noise(ring*13.+17.)))*coastMask;
+        float headMid=(.042*ringFbm(ring,3.4,vec2(11.3,5.4))+.018*abs(noise(ring*19.+4.)))*smoothstep(.18,.80,abs(ring.x));
+        float headNear=(.030*ringFbm(ring,4.2,vec2(17.1,9.7))+.014*abs(noise(ring*26.+9.)))*smoothstep(.24,.88,abs(ring.x));
+        vec3 mistyFar=mix(vec3(.042,.11,.20),vec3(.48,.71,.81),day)+dusk*vec3(.36,.06,-.04);
+        vec3 mistyMid=mix(vec3(.045,.115,.21),vec3(.35,.63,.73),day)+dusk*vec3(.35,.045,-.055);
+        vec3 mistyNear=mix(vec3(.048,.12,.22),vec3(.24,.54,.63),day)+dusk*vec3(.33,.035,-.065);
+        col=mix(col,mistyFar,.38*(1.-smoothstep(horizon+headFar-.004,horizon+headFar+.004,elev)));
+        col=mix(col,mistyMid,.54*(1.-smoothstep(horizon+headMid-.004,horizon+headMid+.004,elev)));
+        col=mix(col,mistyNear,.72*(1.-smoothstep(horizon+headNear-.003,horizon+headNear+.003,elev)));
         vec3 tide=mix(vec3(.026,.078,.158),vec3(.14,.46,.62),day);
         tide+=dusk*vec3(.28,.055,.020);
         float band=smoothstep(-.46,-.14,elev);
@@ -151,7 +194,7 @@ export function createNight(cabin, coast = false) {
   const geo = new THREE.BufferGeometry(), xyz = [], seeds = []
   let state = 791
   const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296)
-  for (let i = 0; i < (coast ? 0 : 76); i++) {
+  for (let i = 0; i < (bay ? 0 : 76); i++) {
     const x = rand() * 1.42 - .71, z = rand() * .5 - .04
     xyz.push(x, Math.max(LAKE.level, heightAt(x, z)) + .028 + rand() ** 2 * .102, z)
     seeds.push(rand() * tau, rand(), rand())
@@ -226,17 +269,18 @@ export function createNight(cabin, coast = false) {
   function update(clock, elapsed, cover, season, wet, flash = 0) {
     const { phase, night, day, twilight, elevation } = clock
     uniforms.moment.value = elapsed
-    const mx = coast ? .48 + .20 * Math.cos(phase) : -.12 + .32 * Math.cos(phase)
+    const mx = bay ? .48 + .20 * Math.cos(phase) : -.12 + .32 * Math.cos(phase)
     uniforms.moon.value.set(mx, -.075 - .05 * elevation, -1).normalize()
     uniforms.solar.value.set(-.85 * Math.cos(phase), -.02 + elevation * .36, -.8).normalize()
     uniforms.light.value.set(night, twilight, Math.cos(phase) > 0 ? 1 : 0, day)
     uniforms.visibility.value = (1 - cover) ** 1.4
     uniforms.flash.value = flash
+    uniforms.aurora.value = faroe && season !== 'summer' ? 1 : 0
     uniforms.bugs.value = night * (season === 'winter' ? 0 : season === 'summer' ? 1 : .78) * (1 - wet) * (1 - cover) ** 2
-    fireflies.visible = !coast && uniforms.bugs.value > .005
+    fireflies.visible = !bay && uniforms.bugs.value > .005
     const flame = (1 - day + .48 * twilight) * (1 + .04 * Math.sin(elapsed * 4.2) + .02 * Math.cos(elapsed * 7.7))
     for (const { lamp, power } of lamps) lamp.intensity = power * flame * 5.3
     haloUniform.value = .55 * flame
   }
-  return { group, sky, update, setView(id) { uniforms.veranda.value = coast && (id === 'terrace' || id === 'drive') ? 1 : 0 } }
+  return { group, sky, update, setView(id) { uniforms.veranda.value = bay && (id === 'terrace' || id === 'drive' || id === 'kallur' || id === 'arch') ? 1 : 0 } }
 }

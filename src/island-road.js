@@ -137,7 +137,7 @@ export function islandRoad(parent,w){
     camera.position.copy(eye)
     target.copy(gaze)
   }
-  return {update,follow}
+  return {update,follow,vehicle:van}
 }
 
 function createCamper(){

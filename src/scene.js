@@ -1,4 +1,5 @@
 import {createCoast,coastViews} from './coast.js'
+import {createFaroe,faroeViews} from './faroe.js'
 import {createNight,solarTime} from './night.js'
 import {createCatchment} from './catchment.js'
 // Bottled Skies · 一罐天空 · 主场景组装与作品交互
@@ -24,7 +25,7 @@ const DAY_CLOUD = new THREE.Color('#F6F7FA')
 const EDGE_CLOUD = new THREE.Color('#C8A88E')
 
 export function createScene({ asset, world='valley', onWorld, initial } = {}) {
-  const coast=world==='coast'
+  const coast=world==='coast', faroe=world==='faroe', maritime=coast||faroe
   enableToneMapping({ curve: 'agx', exposure: 1.21 })
   const scene = new THREE.Scene()
   scene.background = null
@@ -72,7 +73,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
   rightLight.position.set(2.4, 1.4, -0.1)
   rightLight.target.position.set(0, 0.25, 0)
 
-  const mats = coast ? {
+  const mats = maritime ? {
     windowGlow:new THREE.MeshStandardMaterial({color:'#ffeeb7',emissive:'#ffb149'}),
     cloud:new THREE.MeshStandardMaterial()
   } : createMaterials()
@@ -88,7 +89,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     const water=createWater(mats,sun)
     return {landscape,vegetation,cabin,water,catchment:createCatchment(landscape,cabin,vegetation,water)}
   }
-  const {landscape,vegetation,cabin,water,catchment}=coast?createCoast(mats):valley()
+  const {landscape,vegetation,cabin,water,catchment}=faroe?createFaroe(mats):coast?createCoast(mats):valley()
   const clouds = createClouds(mats)
   if(coast){
     for(const m of clouds.group.children){
@@ -98,12 +99,20 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
       base.sy*=.71
     }
   }
+  if(faroe){
+    for(const m of clouds.group.children){
+      const {base}=m.userData.cloudItem
+      base.y-=.065
+      base.z-=.16
+      base.sy*=.76
+    }
+  }
   const sunFlare = createSunFlare()
   const mist = createMist()
   const rain=createRain(water,catchment)
   const snow=createSnow(catchment)
   const birds = createBirds()
-  const nightSky=createNight(cabin,coast)
+  const nightSky=createNight(cabin,world)
 
   // A soft footprint under the cutaway, with no visible floor or horizon seam.
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.5,2.9),new THREE.ShaderMaterial({
@@ -129,7 +138,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
   }))
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.002
-  floor.visible=!coast
+  floor.visible=!maritime
   floor.name='山谷 · 柔影'
   floor.renderOrder=-5
   excludeFromFraming(floor,nightSky.sky)
@@ -154,7 +163,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
   const weatherParam = ['clear','wind','cloudy','rain','snow'].find(v=>v===urlParams?.get('weather'))
   const seasonParam = ['spring','summer','autumn','winter'].find(v=>v===urlParams?.get('season'))
   const settings = {
-    season: seasonParam || (coast?'summer':'spring'),
+    season: seasonParam || (maritime?'summer':'spring'),
     weather: weatherParam || 'clear',
     time: urlParams?.has('time') && Number.isFinite(Number(urlParams.get('time'))) ?
       ((Number(urlParams.get('time'))%24)+24)%24 : 15 + 14 / 60,
@@ -172,7 +181,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
   const rose=new THREE.Color('#ff815b'), dawn=new THREE.Color('#ffb581')
   const cloudTint=new THREE.Color(), lunar=new THREE.Color('#192e64')
   function applyDaylight(hour,flash=0) {
-    const clock=solarTime(hour)
+    const clock=solarTime(hour,settings.season,world)
     const {phase,elevation,day,twilight,night,moon}=clock
     const altitude=Math.max(0,elevation)
     const edge=Math.cos(phase)>0?dawn:rose
@@ -192,8 +201,8 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     leftLight.intensity=rightLight.intensity=(.25+altitude*.18)*(1+.21*cover)
     scene.environmentIntensity=(.36+altitude*.25)*(1-.19*sky.rain+.24*sky.snow)
     scene.fog.color.copy(dusk).lerp(fogClear,altitude*.7).lerp(fogRain,sky.rain).lerp(fogSnow,sky.snow)
-    scene.fog.near=coast?1.83-.81*cover:2.5-1.06*cover
-    scene.fog.far=coast?4.51-1.46*cover:5.55-1.35*cover
+    scene.fog.near=faroe?1.65-.75*cover:coast?1.83-.81*cover:2.5-1.06*cover
+    scene.fog.far=faroe?4.20-1.45*cover:coast?4.51-1.46*cover:5.55-1.35*cover
     sunFlare.update(altitude*(1-cover))
     const dark=1-day
     ambientLight.color.lerp(edge,.32*twilight).lerp(blueHour,.64*dark)
@@ -206,7 +215,7 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     leftLight.intensity=rightLight.intensity*=1-.34*dark+.7*twilight
     scene.environmentIntensity*=1-.53*dark+.4*twilight
     scene.fog.color.lerp(edge,.34*twilight).lerp(midnight,dark)
-    if(coast)scene.fog.color.lerp(fogRain,.3*day*(1-twilight))
+    if(maritime)scene.fog.color.lerp(fogRain,(faroe?.42:.3)*day*(1-twilight))
     mats.windowGlow.emissive.set('#ffc17d').lerp(rose,.79*dark)
     mats.windowGlow.emissiveIntensity=.42+.6*cover+3.9*dark+1.6*twilight
     cloudTint.setRGB(1,1,1).lerp(edge,twilight*.83).lerp(lunar,dark*.91)
@@ -239,13 +248,23 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     applyDaylight(settings.time,clouds.getState().lightning)
   }
 
+  let lastFaroeMist = -99
   function apply(s=settings,instant=false) {
     landscape.updateSeason?.(s.season)
     vegetation.updateSeason(s.season)
     cabin.updateSeason?.(s.season)
     water.updateSeason?.(s.season)
-    climate.wind={clear:.12,wind:.85,cloudy:.28,rain:.45,snow:.35}[s.weather]??.12
-    climate.cover={clear:0,wind:.3,cloudy:.85,rain:1.25,snow:.7}[s.weather]??0
+    climate.wind=faroe
+      ? ({clear:.28,wind:1.45,cloudy:.55,rain:.92,snow:.78}[s.weather]??.28)
+      : ({clear:.12,wind:.85,cloudy:.28,rain:.45,snow:.35}[s.weather]??.12)
+    climate.cover=faroe
+      ? ({clear:.18,wind:.42,cloudy:1.05,rain:1.35,snow:.85}[s.weather]??.18)
+      : ({clear:0,wind:.3,cloudy:.85,rain:1.25,snow:.7}[s.weather]??0)
+    if(faroe && (s.weather==='cloudy'||s.weather==='rain')){
+      mist.addMist(-.24,-.48,.48)
+      mist.addMist(.14,-.34,.42)
+      lastFaroeMist=windUniforms.time.value
+    }
     clouds.setWeather(s.weather,s.season,instant)
     clouds.update(windUniforms.time.value,.016,climate.wind,climate.cover,camera,sun)
     updateWeather(0,instant||!started)
@@ -301,7 +320,13 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
       const damping = controls.enableDamping
       controls.enableDamping = false
       controls.update()
-      if(coast){
+      if(faroe){
+        const [,eye,look]=Object.hasOwn(faroeViews,viewParam)?faroeViews[viewParam]:faroeViews.home
+        water.setView(viewParam)
+        nightSky.setView(viewParam)
+        camera.position.set(...eye)
+        controls.target.set(...look)
+      } else if(coast){
         const [,eye,look]=Object.hasOwn(coastViews,viewParam)?coastViews[viewParam]:coastViews.home
         water.setView(viewParam)
         nightSky.setView(viewParam)
@@ -356,13 +381,13 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
       const ratio = Math.max(1,container.clientWidth) / Math.max(1, container.clientHeight)
       if(!asset)camera.aspect=ratio
       camera.zoom = currentView ? Math.min(1,ratio*1.28) : Math.min(.97,ratio*.735)
-      if(coast&&(!currentView||currentView==='top'))camera.zoom=Math.min(.959,ratio*.78)
+      if(maritime&&(!currentView||currentView==='top'))camera.zoom=Math.min(.959,ratio*.78)
       if(coast&&currentView==='drive')camera.zoom=Math.min(.7,ratio*1.14)
       camera.updateProjectionMatrix()
     }
     const resize = new ResizeObserver(fitView)
     resize.observe(container)
-    controls.minDistance = coast ? .06 : .175
+    controls.minDistance = maritime ? .06 : .175
     resetCamera(viewParam)
     controls.enableDamping = true
     controls.dampingFactor = 0.075
@@ -371,15 +396,15 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     controls.enablePan = true
     controls.maxDistance = 3.6
     controls.minPolarAngle = 0.02
-    controls.maxPolarAngle = coast ? 1.42 : 1.44
+    controls.maxPolarAngle = maritime ? 1.42 : 1.44
     controls.update()
 
     // Prevent camera from clipping through mountains, ground, cabin, lake cutaway walls, or underwater.
     function clampCamera() {
-      if (coast) {
-        controls.target.x = THREE.MathUtils.clamp(controls.target.x, -1.6, 1.4)
+      if (maritime) {
+        controls.target.x = THREE.MathUtils.clamp(controls.target.x, -1.6, 1.5)
         controls.target.z = THREE.MathUtils.clamp(controls.target.z, -1.6, 1.2)
-        controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.12, 0.85)
+        controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.12, 0.88)
         let surf = 0.148
         for (const [ox, oz] of [[0,0], [0.05,0], [-0.05,0], [0,0.05], [0,-0.05]]) {
           surf = Math.max(surf, Math.abs(catchment.hit(camera.position.x + ox, camera.position.z + oz)))
@@ -418,6 +443,8 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
       }
     }
 
+    let wasDriving = false
+    canvas.addEventListener('pointerdown', () => { wasDriving = currentView === 'drive' }, { signal, capture: true })
     function stopDrive(){
       if(currentView==='drive'){
         currentView='free'
@@ -427,12 +454,16 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
     controls.addEventListener('start',stopDrive)
     const interactions = createToolInteractions({
       canvas, camera, controls, signal, terrain: landscape.mesh, water, clouds, mist, climate, windUniforms,
+      vehicle: landscape.vehicle,
+      onVehicleClick: coast ? () => resetCamera(wasDriving ? null : 'drive') : null,
     })
     const hud = createHUD({
       driving:currentView==='drive',
       container, signal, settings, apply, climate, world,
       onWorld:onWorld ? next=>onWorld(next,{...settings}):null,
-      views:coast?Object.entries(coastViews).map(([id,[label]])=>[id,label]):undefined,
+      views:faroe?Object.entries(faroeViews).map(([id,[label]])=>[id,label])
+        :coast?Object.entries(coastViews).filter(([id])=>id!=='drive').map(([id,[label]])=>[id,label])
+        :undefined,
       onTool: interactions.setTool, onReset: resetCamera, onTime: applyDaylight,
     })
     const savedSun=new THREE.Vector3(Infinity,0,0)
@@ -475,6 +506,11 @@ export function createScene({ asset, world='valley', onWorld, initial } = {}) {
         birds.update(elapsed)
         cabin.updateSmoke?.(elapsed + 2.5)
         water.update(elapsed,wind,sky.fall)
+        if(faroe && (settings.weather==='cloudy'||settings.weather==='rain') && elapsed-lastFaroeMist>22){
+          mist.addMist(-.24,-.48,.48)
+          mist.addMist(.14,-.34,.42)
+          lastFaroeMist=elapsed
+        }
         mist.update(elapsed, wind)
         hud.update(dt)
       },

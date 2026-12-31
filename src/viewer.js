@@ -36,7 +36,7 @@ export function startViewer(container) {
     if(switching)return
     switching=true
     const label=document.createElement('div')
-    label.textContent=name==='coast'?'前往海岛…':'前往山湖…'
+    label.textContent=name==='coast'?'前往马德拉岛…':name==='faroe'?'前往法罗群岛…':'前往山湖…'
     label.setAttribute('role','status')
     label.style.cssText='position:absolute;inset:0;display:grid;place-items:center;z-index:40;background:#14242caa;color:#fff8e9;letter-spacing:.18em'
     container.append(label)
@@ -57,7 +57,7 @@ export function startViewer(container) {
     switching=false
   }
   const selected=new URLSearchParams(location.search).get('world')||document.body.dataset.entryWorld
-  mount(selected==='coast'?'coast':'valley')
+  mount(selected==='coast'||selected==='faroe'?selected:'valley')
   let lastDpr=0
   function resize(){
     const w=Math.max(1,container.clientWidth)

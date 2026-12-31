@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { GROUND, LAKE, RIVER_CURVE, riverHalfWidthAt } from './terrain.js'
 
 export function createToolInteractions({
-  canvas, camera, controls, signal, terrain, water, clouds, mist, climate, windUniforms,
+  canvas, camera, controls, signal, terrain, water, clouds, mist, climate, windUniforms, vehicle, onVehicleClick,
 }) {
   const raycaster = new THREE.Raycaster()
   const ndc = new THREE.Vector2()
@@ -21,6 +21,19 @@ export function createToolInteractions({
   let pendingWind=null
   const dragPlane = new THREE.Plane()
   const camDir = new THREE.Vector3()
+  const vehiclePos = new THREE.Vector3()
+
+  function isVehicleHit() {
+    if (!vehicle) return false
+    const direct = raycaster.intersectObject(vehicle, true)
+    vehicle.getWorldPosition(vehiclePos)
+    const vanDist = camera.position.distanceTo(vehiclePos)
+    const hitRadius = Math.max(0.02, vanDist * 0.018)
+    if (direct.length === 0 && raycaster.ray.distanceSqToPoint(vehiclePos) > hitRadius * hitRadius) return false
+    const targetDist = direct.length > 0 ? direct[0].distance : vanDist
+    const terrainHits = raycaster.intersectObject(terrain, false)
+    return !terrainHits.length || terrainHits[0].distance >= targetDist - 0.025
+  }
 
   function locate(event, cloud = false) {
     const rect = canvas.getBoundingClientRect()
@@ -95,6 +108,9 @@ export function createToolInteractions({
         const cloudHits = raycaster.intersectObjects(cloudMeshes, false)
         if (cloudHits.length > 0) {
           canvas.style.cursor = 'grab'
+          return
+        } else if (isVehicleHit()) {
+          canvas.style.cursor = 'pointer'
           return
         } else if (controls.enabled) {
           canvas.style.cursor = 'default'
@@ -182,6 +198,10 @@ export function createToolInteractions({
         ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1,
           -((event.clientY - rect.top) / rect.height) * 2 + 1)
         raycaster.setFromCamera(ndc, camera)
+        if (tool === 'hand' && onVehicleClick && isVehicleHit()) {
+          onVehicleClick()
+          return
+        }
         const hits = raycaster.intersectObjects([water.group, terrain], true)
         if (hits.length > 0) {
           const p = hits[0].point

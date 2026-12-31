@@ -296,5 +296,5 @@ export function createCoast(mats){
     lantern.visible=glow>.004
     lantern.material.opacity=glow*(.38+.62*Math.pow(.5+.5*Math.cos(1.42*t),9))
   }
-  return {landscape:{mesh,group,update,follow:drive.follow},cabin,vegetation,water,catchment}
+  return {landscape:{mesh,group,update,follow:drive.follow,vehicle:drive.vehicle},cabin,vegetation,water,catchment}
 }
