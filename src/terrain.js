@@ -83,14 +83,14 @@ function nearestOnGuide(guide, x, z) {
     const a = guide[i], b = guide[i + 1]
     const dx = b.x - a.x, dz = b.z - a.z
     const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
-    const d = Math.hypot(x - a.x - t * dx, z - a.z - t * dz)
+    const d = (x-a.x-t*dx)**2 + (z-a.z-t*dz)**2
     if (d < dist) {
       dist = d
       level = THREE.MathUtils.lerp(a.y, b.y, t)
       progress = (i + t) / (guide.length - 1)
     }
   }
-  return { dist, level, progress }
+  return { dist:Math.sqrt(dist), level, progress }
 }
 
 export function riverHalfWidthAt(z) {
@@ -98,6 +98,12 @@ export function riverHalfWidthAt(z) {
   return base * (1 + Math.sin(z * 42 + 0.3) * 0.12)
 }
 
+// Include the entire bank and the gently sloping outer valley.
+const riverBounds=new THREE.Box3().setFromPoints(RIVER_GUIDE).expandByScalar(.12)
+function nearRiver(x,z) {
+  return x>=riverBounds.min.x && x<=riverBounds.max.x &&
+    z>=riverBounds.min.z && z<=riverBounds.max.z
+}
 function riverInfo(x, z) {
   const info = nearestOnGuide(RIVER_GUIDE, x, z)
   const e = ((x - LAKE.x) / LAKE.rx) ** 2 + ((z - LAKE.z) / LAKE.rz) ** 2
@@ -134,7 +140,7 @@ function ridgedNoise(nx, nz, octaves = 3) {
 // 险峻角峰与辐射刃脊计算：生成锋利、多棱角、天然断崖的花岗岩奇峰
 function peakElevation(x, z, p) {
   const dx = x - p.x, dz = z - p.z
-  const radDist = Math.hypot(dx / p.rx, dz / p.rz)
+  const radDist = Math.sqrt((dx/p.rx)**2+(dz/p.rz)**2)
   if (radDist >= 1.0) return 0.0
 
   const angle = Math.atan2(dz, dx)
@@ -170,7 +176,6 @@ export function heightAt(x, z) {
   let peak = 0
   const mx = x + (noise(x*7.3,z*5.1)-0.5)*0.037
   const mz = z + (noise(x*5.9+12,z*6.4)-0.5)*0.032
-  let peakWeight = 0
   for (let i = 0; i < PEAKS.length; i++) {
     const p = PEAKS[i]
     const cand = peakElevation(mx, mz, p)
@@ -183,8 +188,6 @@ export function heightAt(x, z) {
       } else {
         peak = Math.max(peak, cand)
       }
-      const radDist = Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz)
-      peakWeight = Math.max(peakWeight, Math.max(0, 1.0 - radDist))
     }
   }
 
@@ -273,12 +276,12 @@ export function heightAt(x, z) {
 
   // 蜿蜒河流天然深切沟渠 (Canyon Stream Ravine & Trench)
   // 形成明确的 V/U 型下沉石质河床与两侧高于水面的河岸边缘，告别浮空薄片感
-  const river = riverInfo(x, z)
+  const river = nearRiver(x,z) ? riverInfo(x,z) : null
   const halfWidth = riverHalfWidthAt(z)
   const bankWidth = 0.024 // 陡峭河岸宽度
   const valleyWidth = 0.045 // 外部河谷缓坡
   const outerWidth = halfWidth + bankWidth + valleyWidth
-  if (river.dist < outerWidth) {
+  if (river && river.dist < outerWidth) {
     if (river.dist <= halfWidth) {
       // 1. 水下河床：中心下凹 0.020m，边缘下凹 0.007m
       const normD = river.dist / halfWidth
@@ -376,7 +379,7 @@ const tmpA = new THREE.Color()
 
 function colorAt(x, z, h, slope, season, out) {
   const e = ((x - LAKE.x) / LAKE.rx) ** 2 + ((z - LAKE.z) / LAKE.rz) ** 2
-  const rd = riverInfo(x, z).dist
+  const rd = nearRiver(x,z) ? nearestOnGuide(RIVER_GUIDE,x,z).dist : Infinity
   const vary = 0.94 + fbm(noise, x * 16 + 5, z * 16 + 2, 4, 3) * 0.12
 
   if (season === 'winter') {
@@ -587,6 +590,13 @@ export function createLandscape(mats) {
 
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
+      vec3 worldFaceN = normalize(cross(dFdx(vTerrainWorld), dFdy(vTerrainWorld)));
+      float slopeW = 1.0 - clamp(abs(worldFaceN.y), 0.0, 1.0);
+      float rockMask = smoothstep(0.19, 0.27, vTerrainWorld.y) * smoothstep(0.18, 0.45, slopeW);
+      rockMask = max(rockMask, smoothstep(0.28, 0.40, vTerrainWorld.y));
+      if (abs(vTerrainWorld.x - (-0.065)) < 0.16 && vTerrainWorld.z < -0.14) rockMask = max(rockMask, smoothstep(0.19, 0.23, vTerrainWorld.y));
+      if (vTerrainWorld.x > 0.03 && vTerrainWorld.x < 0.21 && vTerrainWorld.z > -0.40 && vTerrainWorld.z < -0.08) rockMask *= 0.15;
+
       // 湖岸连续湿润加深 (参考几猫 soak 湿地特性)
       vec2 lDelta = (vTerrainWorld.xz - vec2(0.25, 0.36)) / vec2(0.34, 0.26);
       float lDist = dot(lDelta, lDelta);
@@ -596,7 +606,7 @@ export function createLandscape(mats) {
 
       if(uSnowDepth>.01 && vTerrainWorld.y>.153) {
         float pockets=.62*gVN(vTerrainWorld.xz*21.)+.38*gVN(vTerrainWorld.xz*135.);
-        float up=abs(normalize(cross(dFdx(vTerrainWorld),dFdy(vTerrainWorld))).y);
+        float up=abs(worldFaceN.y);
         float limit=.11+.45*(1.-pockets)+.53*(1.-up);
         float layer=smoothstep(limit,limit+.24,uSnowDepth);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.875,.98)*(.74+.32*pockets),layer);
@@ -607,20 +617,22 @@ export function createLandscape(mats) {
         diffuseColor.rgb *= rainDarken;
       }
 
-      if (vTerrainWorld.y > 0.23) {
-        vec3 p = vTerrainWorld;
-        vec2 st = vec2(p.x + p.z * 0.47, p.y - p.x * 0.34);
-        float strata = gVN(st * vec2(28.,95.) + gVN(st * 22.) * 1.8);
-        float vein = gVN(st * vec2(115.,43.) + strata);
-        diffuseColor.rgb *= mix(0.66, 1.22, strata*0.52 + vein*0.48);
+      // 岩石颗粒肌理与天然石层纹理 (随 rockMask 平滑过渡，消除高度硬边断层)
+      if (rockMask > 0.005) {
+        vec2 st = vTerrainWorld.xz + vTerrainWorld.y * vec2(0.55, 0.78);
+        float grit1 = gVN(st * 42.0);
+        float grit2 = gVN(st * 115.0);
+        float strataLine = sin(vTerrainWorld.y * 165.0 + vTerrainWorld.x * 14.0 + grit1 * 3.8);
+        float cragTone = mix(0.80, 1.18, grit1 * 0.48 + grit2 * 0.36 + smoothstep(-0.35, 0.70, strataLine) * 0.16);
+        diffuseColor.rgb *= mix(1.0, cragTone, rockMask);
       }
       // 原型图天鹅绒草坪微观纤维质感与光泽 (Velvety Micro-Turf Shading)
-      if (vTerrainWorld.y < 0.28) {
+      float grassMask = (1.0 - rockMask) * smoothstep(0.145, 0.162, vTerrainWorld.y);
+      if (grassMask > 0.005) {
         float turfN = gVN(vTerrainWorld.xz * 115.0);
         float fiberN = gVN(vTerrainWorld.xz * 280.0);
         float microTuft = smoothstep(0.40, 0.82, turfN * 0.65 + fiberN * 0.35);
-        // 草坪草叶尖微光与腐殖阴影，呈现立体微观草坪绒面感
-        diffuseColor.rgb *= mix(0.92, 1.10, microTuft);
+        diffuseColor.rgb *= mix(1.0, mix(0.92, 1.10, microTuft), grassMask);
       }
     `)
 
@@ -636,24 +648,22 @@ export function createLandscape(mats) {
 
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
-      // 低多边形刻面平滑法线 (Low-Poly Faceted Granite Shading - 严格对齐 Image 1 经典低模花岗岩)
-      // 计算 View Space 几何三角形真实刻面法线 (通过 vViewPosition 偏导数)
+      // 视点无关的世界空间几何刻面法线判定 (杜绝随镜头仰角闪烁的半粘土法线)
       vec3 fdx = dFdx(vViewPosition);
       vec3 fdy = dFdy(vViewPosition);
       vec3 faceNormal = normalize(cross(fdx, fdy));
 
-      float isRock = smoothstep(0.19, 0.26, vTerrainWorld.y) * smoothstep(0.18, 0.42, 1.0 - normal.y);
-      if (vTerrainWorld.y > 0.29) isRock = max(isRock, smoothstep(0.29, 0.40, vTerrainWorld.y));
-      if (abs(vTerrainWorld.x - (-0.065)) < 0.16 && vTerrainWorld.z < -0.14) isRock = 1.0;
-      // 中央绿色鞍部山谷保持草坪柔和法线
-      if (vTerrainWorld.x > 0.03 && vTerrainWorld.x < 0.21 && vTerrainWorld.z > -0.40 && vTerrainWorld.z < -0.08) isRock *= 0.10;
+      normal = normalize(mix(normal, faceNormal, rockMask * 0.82));
 
-      normal = normalize(mix(normal, faceNormal, isRock * 0.51));
-
-      if (isRock < 0.5) {
+      if (rockMask > 0.05) {
+        vec2 stN = vTerrainWorld.xz + vTerrainWorld.y * vec2(0.55, 0.78);
+        float rockBump = gVN(stN * 78.0) * 0.6 + gVN(stN * 185.0) * 0.4;
+        vec2 rockGrad = vec2(dFdx(rockBump), dFdy(rockBump)) * 0.085 * rockMask;
+        normal = normalize(normal + vec3(rockGrad.x, rockGrad.y * 0.5, rockGrad.y));
+      } else {
         // 低海拔草甸细腻草绒法线微凹凸，消除纯色贴图平面感
         float turfBump = gVN(vTerrainWorld.xz * 115.0);
-        vec2 turfN = vec2(dFdx(turfBump), dFdy(turfBump)) * 0.038;
+        vec2 turfN = vec2(dFdx(turfBump), dFdy(turfBump)) * 0.032;
         normal = normalize(normal + vec3(turfN.x, 0.0, turfN.y));
       }
     `)
@@ -722,13 +732,13 @@ export function createLandscape(mats) {
   function getLayerBoundaries(yTop,x,z) {
     const fold=.006*Math.sin(14*x+18*z)+.003*Math.cos(43*x-36*z)+.0012*Math.sin(87*x+96*z)
     // 基准地表 GROUND ≈ 0.165
-    // 当地面随山峰拔高时，4层地质断层按比例自然延伸，保证每一层在任何视角均清晰可辨
+    // 山体隆起时主要由深层花岗岩基岩向上拱起支撑，表层黏土与表土保持贴合山表的薄覆层，避免山背截面变为厚泥层
     const extra = Math.max(0, yTop - 0.165)
     return [
       0.0,
-      0.045 + fold + extra * 0.48, // 基岩顶
-      0.088 + fold*.7 + extra * 0.70, // 碎石顶
-      0.135 + fold*.5 + extra * 0.86, // 黏土顶
+      0.045 + fold + extra * 0.86, // 基岩顶
+      0.088 + fold*.7 + extra * 0.92, // 碎石顶
+      0.135 + fold*.5 + extra * 0.96, // 黏土顶
       yTop,                 // 表土顶
     ]
   }
@@ -835,10 +845,16 @@ export function createLandscape(mats) {
     }
     occlusion[i] = Math.max(0.46,1-concavity*0.085)
   }
+  const seasonalColors=new Map()
   let lastSeason
   function updateSeason(season) {
     if (season === lastSeason) return
     lastSeason = season
+    if(seasonalColors.has(season)){
+      colors.set(seasonalColors.get(season))
+      geo.attributes.color.needsUpdate=true
+      return
+    }
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i)
       const slope = gradients[i]
@@ -848,6 +864,7 @@ export function createLandscape(mats) {
       colors[i * 3 + 1] = outColor.g
       colors[i * 3 + 2] = outColor.b
     }
+    seasonalColors.set(season,colors.slice())
     geo.attributes.color.needsUpdate = true
   }
 

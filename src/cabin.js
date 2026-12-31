@@ -462,7 +462,7 @@ export function createCabin(mats) {
           float axis=abs(pt.x)>55.?pt.z:pt.x;
           float grain=pt.y*5.1+sin(axis*.19)+0.48*sin(axis*.55+pt.y);
           float cedarTone=.94+.057*sin(grain)+.048*sin(grain*2.4)+.05*sin(grain*.16);
-          float shaleTone=.915+.055*sin(pt.x*3.4+sin(pt.z*.45))+.06*sin(pt.z*4.+sin(pt.x*.3));
+          float shaleTone=.92+.045*sin(pt.x*1.1+sin(pt.z*.35))+.045*sin(pt.z*1.3+sin(pt.x*.25));
           diffuseColor.rgb *= diffuseColor.b>diffuseColor.r ? shaleTone : cedarTone;
         `)
       }

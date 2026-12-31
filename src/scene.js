@@ -1,3 +1,4 @@
+import {createCoast,coastViews} from './coast.js'
 import {createNight,solarTime} from './night.js'
 import {createCatchment} from './catchment.js'
 // Bottled Skies · 一罐天空 · 主场景组装与作品交互
@@ -5,7 +6,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { enableToneMapping } from './environment/tonemap.js'
 import { createMaterials, createStudioEnvironment } from './materials.js'
-import { createLandscape } from './terrain.js'
+import { createLandscape, heightAt, LAKE } from './terrain.js'
 import { createVegetation } from './vegetation.js'
 import { createCabin } from './cabin.js'
 import { createWater } from './water.js'
@@ -22,7 +23,8 @@ const EDGE_SUN = new THREE.Color('#FFAD68')
 const DAY_CLOUD = new THREE.Color('#F6F7FA')
 const EDGE_CLOUD = new THREE.Color('#C8A88E')
 
-export function createScene({ asset }) {
+export function createScene({ asset, world='valley', onWorld, initial } = {}) {
+  const coast=world==='coast'
   enableToneMapping({ curve: 'agx', exposure: 1.21 })
   const scene = new THREE.Scene()
   scene.background = null
@@ -43,11 +45,13 @@ export function createScene({ asset }) {
   sun.name = '主光 · 太阳'
   sun.position.set(-1.6, 2.3, 1.6)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.1, far: 8 })
+  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.autoUpdate=Boolean(asset)
+  sun.shadow.needsUpdate=true
+  Object.assign(sun.shadow.camera, { left: -1.12, right: 1.12, top: 1.12, bottom: -1.12, near: 0.1, far: 8 })
   sun.shadow.radius = 2.4
-  sun.shadow.normalBias = 0.0013
-  sun.shadow.bias = -0.0001
+  sun.shadow.normalBias = 0.0022
+  sun.shadow.bias = -0.0003
   sun.target.position.set(0, 0.28, 0)
 
   // 展陈背侧补光（高亮照亮生态箱后侧山体与地质截面）
@@ -68,25 +72,38 @@ export function createScene({ asset }) {
   rightLight.position.set(2.4, 1.4, -0.1)
   rightLight.target.position.set(0, 0.25, 0)
 
-  const mats = createMaterials()
-  const landscape = createLandscape(mats)
+  const mats = coast ? {
+    windowGlow:new THREE.MeshStandardMaterial({color:'#ffeeb7',emissive:'#ffb149'}),
+    cloud:new THREE.MeshStandardMaterial()
+  } : createMaterials()
   const windUniforms = {
     snow:{value:0}, wet:{value:0},
     time: { value: 0 }, wind: { value: 0.12 }, gust: { value: new THREE.Vector4(0, 0, 0.42, 0) },
   }
-  const vegetation = createVegetation(mats, windUniforms)
-  const cabin = createCabin(mats)
-  cabin.group.scale.setScalar(0.75)
-
-  const water = createWater(mats, sun)
+  function valley(){
+    const landscape=createLandscape(mats)
+    const vegetation=createVegetation(mats,windUniforms,landscape.mesh)
+    const cabin=createCabin(mats)
+    cabin.group.scale.setScalar(.75)
+    const water=createWater(mats,sun)
+    return {landscape,vegetation,cabin,water,catchment:createCatchment(landscape,cabin,vegetation,water)}
+  }
+  const {landscape,vegetation,cabin,water,catchment}=coast?createCoast(mats):valley()
   const clouds = createClouds(mats)
+  if(coast){
+    for(const m of clouds.group.children){
+      const {base}=m.userData.cloudItem
+      base.y+=.146
+      base.z-=.132
+      base.sy*=.71
+    }
+  }
   const sunFlare = createSunFlare()
   const mist = createMist()
-  const catchment=createCatchment(landscape,cabin,vegetation,water)
   const rain=createRain(water,catchment)
   const snow=createSnow(catchment)
   const birds = createBirds()
-  const nightSky=createNight(cabin)
+  const nightSky=createNight(cabin,coast)
 
   // A soft footprint under the cutaway, with no visible floor or horizon seam.
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.5,2.9),new THREE.ShaderMaterial({
@@ -112,6 +129,7 @@ export function createScene({ asset }) {
   }))
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.002
+  floor.visible=!coast
   floor.name='山谷 · 柔影'
   floor.renderOrder=-5
   excludeFromFraming(floor,nightSky.sky)
@@ -133,13 +151,14 @@ export function createScene({ asset }) {
   if (typeof window !== 'undefined') window.__SCENE__ = scene
 
   const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-  const weatherParam = urlParams?.get('weather')
-  const seasonParam = urlParams?.get('season')
+  const weatherParam = ['clear','wind','cloudy','rain','snow'].find(v=>v===urlParams?.get('weather'))
+  const seasonParam = ['spring','summer','autumn','winter'].find(v=>v===urlParams?.get('season'))
   const settings = {
-    season: seasonParam || 'spring',
+    season: seasonParam || (coast?'summer':'spring'),
     weather: weatherParam || 'clear',
     time: urlParams?.has('time') && Number.isFinite(Number(urlParams.get('time'))) ?
       ((Number(urlParams.get('time'))%24)+24)%24 : 15 + 14 / 60,
+    ...initial,
   }
   const climate = { wind: 0.12, cover: 0, gust: 0, weatherLight: 1 }
 
@@ -173,8 +192,8 @@ export function createScene({ asset }) {
     leftLight.intensity=rightLight.intensity=(.25+altitude*.18)*(1+.21*cover)
     scene.environmentIntensity=(.36+altitude*.25)*(1-.19*sky.rain+.24*sky.snow)
     scene.fog.color.copy(dusk).lerp(fogClear,altitude*.7).lerp(fogRain,sky.rain).lerp(fogSnow,sky.snow)
-    scene.fog.near=2.5-1.06*cover
-    scene.fog.far=5.55-1.35*cover
+    scene.fog.near=coast?1.83-.81*cover:2.5-1.06*cover
+    scene.fog.far=coast?4.51-1.46*cover:5.55-1.35*cover
     sunFlare.update(altitude*(1-cover))
     const dark=1-day
     ambientLight.color.lerp(edge,.32*twilight).lerp(blueHour,.64*dark)
@@ -187,6 +206,7 @@ export function createScene({ asset }) {
     leftLight.intensity=rightLight.intensity*=1-.34*dark+.7*twilight
     scene.environmentIntensity*=1-.53*dark+.4*twilight
     scene.fog.color.lerp(edge,.34*twilight).lerp(midnight,dark)
+    if(coast)scene.fog.color.lerp(fogRain,.3*day*(1-twilight))
     mats.windowGlow.emissive.set('#ffc17d').lerp(rose,.79*dark)
     mats.windowGlow.emissiveIntensity=.42+.6*cover+3.9*dark+1.6*twilight
     cloudTint.setRGB(1,1,1).lerp(edge,twilight*.83).lerp(lunar,dark*.91)
@@ -210,56 +230,62 @@ export function createScene({ asset }) {
     const target=weather==='snow'?1:base
     sky.depth=Math.max(base,damp(sky.depth,target,weather==='snow'?.22:weather==='rain'?.39:.14))
     if(target===0 && sky.depth<.008) sky.depth=0
-    catchment.setWeather(sky.depth,winter)
+    catchment.setWeather?.(sky.depth,winter)
     rain.points.visible=sky.fall>.012
     snow.points.visible=sky.snow>.014
-    cabin.setSnow(sky.depth)
+    cabin.setSnow?.(sky.depth)
     vegetation.setSnow(sky.depth,sky.wet)
-    landscape.update(windUniforms.time.value,sky.wet,winter?0:sky.depth)
+    landscape.update?.(windUniforms.time.value,sky.wet,winter?0:sky.depth)
     applyDaylight(settings.time,clouds.getState().lightning)
   }
 
   function apply(s=settings,instant=false) {
-    landscape.updateSeason(s.season)
+    landscape.updateSeason?.(s.season)
     vegetation.updateSeason(s.season)
-    cabin.updateSeason(s.season)
-    water.updateSeason(s.season)
+    cabin.updateSeason?.(s.season)
+    water.updateSeason?.(s.season)
     climate.wind={clear:.12,wind:.85,cloudy:.28,rain:.45,snow:.35}[s.weather]??.12
     climate.cover={clear:0,wind:.3,cloudy:.85,rain:1.25,snow:.7}[s.weather]??0
     clouds.setWeather(s.weather,s.season,instant)
     clouds.update(windUniforms.time.value,.016,climate.wind,climate.cover,camera,sun)
     updateWeather(0,instant||!started)
+    sun.shadow.needsUpdate=true
     started=true
   }
-  const off = bindParams(asset, 'climate', settings, {
-    season: {
-      label: '季节', type: 'enum',
-      options: [
-        { label: '春', value: 'spring' }, { label: '夏', value: 'summer' },
-        { label: '秋', value: 'autumn' }, { label: '冬', value: 'winter' },
-      ],
-    },
-    weather: {
-      label: '天气', type: 'enum',
-      options: [
-        { label: '晴', value: 'clear' }, { label: '风', value: 'wind' },
-        { label: '多云', value: 'cloudy' }, { label: '雨', value: 'rain' },
-        { label: '降雪', value: 'snow' },
-      ],
-    },
-    time: { label: '昼夜时间', type: 'number', min: 0, max: 23.99, step: 0.01 },
-  }, apply, { name: '四季与天气' })
+  let off
+  if (asset) {
+    off = bindParams(asset, 'climate', settings, {
+      season: {
+        label: '季节', type: 'enum',
+        options: [
+          { label: '春', value: 'spring' }, { label: '夏', value: 'summer' },
+          { label: '秋', value: 'autumn' }, { label: '冬', value: 'winter' },
+        ],
+      },
+      weather: {
+        label: '天气', type: 'enum',
+        options: [
+          { label: '晴', value: 'clear' }, { label: '风', value: 'wind' },
+          { label: '多云', value: 'cloudy' }, { label: '雨', value: 'rain' },
+          { label: '降雪', value: 'snow' },
+        ],
+      },
+      time: { label: '昼夜时间', type: 'number', min: 0, max: 23.99, step: 0.01 },
+    }, apply, { name: '四季与天气' })
 
-  asset.register('terrarium', terrarium, { name: 'Bottled Skies · 一罐天空' })
-  asset.register('terrain', landscape.group, { name: '山河地形', parent: 'terrarium' })
-  asset.register('forest', vegetation.group, { name: '松林与散石', parent: 'terrarium' })
-  asset.register('cabin', cabin.group, { name: '山间小屋', parent: 'terrarium' })
-  asset.register('water', water.group, { name: '瀑布与河湖', parent: 'terrarium' })
-  asset.register('clouds', clouds.group, { name: '漂浮云朵', parent: 'terrarium' })
-  asset.register('birds', birds.group, { name: '高山飞鸟群', parent: 'terrarium' })
-  asset.register('mist', mist.group, { name: '低空雾带', parent: 'terrarium' })
-  asset.register('camera', camera, { name: '主相机' })
-  console.debug('[Bottled Skies] framing', framingReport(scene, terrarium))
+    asset.register('terrarium', terrarium, { name: 'Bottled Skies · 一罐天空' })
+    asset.register('terrain', landscape.group, { name: '山河地形', parent: 'terrarium' })
+    asset.register('forest', vegetation.group, { name: '松林与散石', parent: 'terrarium' })
+    asset.register('cabin', cabin.group, { name: '山间小屋', parent: 'terrarium' })
+    asset.register('water', water.group, { name: '瀑布与河湖', parent: 'terrarium' })
+    asset.register('clouds', clouds.group, { name: '漂浮云朵', parent: 'terrarium' })
+    asset.register('birds', birds.group, { name: '高山飞鸟群', parent: 'terrarium' })
+    asset.register('mist', mist.group, { name: '低空雾带', parent: 'terrarium' })
+    asset.register('camera', camera, { name: '主相机' })
+    console.debug('[Bottled Skies] framing', framingReport(scene, terrarium))
+  } else {
+    apply(settings,true)
+  }
 
   function play({ canvas, container, signal }) {
     const controls = new OrbitControls(camera, canvas)
@@ -268,26 +294,20 @@ export function createScene({ asset }) {
       window.__sceneControls = controls
     }
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-    const viewParam = urlParams?.get('view')
-    const weatherParam = urlParams?.get('weather')
-    const seasonParam = urlParams?.get('season')
-    if (weatherParam && ['clear', 'wind', 'cloudy', 'rain', 'snow'].includes(weatherParam)) {
-      settings.weather = weatherParam
-    }
-    if (seasonParam && ['spring', 'summer', 'autumn', 'winter'].includes(seasonParam)) {
-      settings.season = seasonParam
-    }
-    if (weatherParam || seasonParam) {
-      apply(settings, true)
-    }
-
+    const viewParam = initial?null:urlParams?.get('view')
     function resetCamera(viewParam = null) {
       currentView = viewParam==='home'?null:viewParam
       fitView()
       const damping = controls.enableDamping
       controls.enableDamping = false
       controls.update()
-      if (viewParam === 'top') {
+      if(coast){
+        const [,eye,look]=Object.hasOwn(coastViews,viewParam)?coastViews[viewParam]:coastViews.home
+        water.setView(viewParam)
+        nightSky.setView(viewParam)
+        camera.position.set(...eye)
+        controls.target.set(...look)
+      } else if (viewParam === 'top') {
         camera.position.set(0.0, 2.05, 0.05)
         controls.target.set(0.0, 0.20, 0.0)
       } else if (viewParam === 'mountain') {
@@ -333,13 +353,16 @@ export function createScene({ asset }) {
     }
     let currentView
     function fitView() {
-      const ratio = container.clientWidth / Math.max(1, container.clientHeight)
+      const ratio = Math.max(1,container.clientWidth) / Math.max(1, container.clientHeight)
+      if(!asset)camera.aspect=ratio
       camera.zoom = currentView ? Math.min(1,ratio*1.28) : Math.min(.97,ratio*.735)
+      if(coast&&(!currentView||currentView==='top'))camera.zoom=Math.min(.959,ratio*.78)
+      if(coast&&currentView==='drive')camera.zoom=Math.min(.7,ratio*1.14)
       camera.updateProjectionMatrix()
     }
     const resize = new ResizeObserver(fitView)
     resize.observe(container)
-    controls.minDistance = 0.105
+    controls.minDistance = coast ? .06 : .175
     resetCamera(viewParam)
     controls.enableDamping = true
     controls.dampingFactor = 0.075
@@ -348,27 +371,101 @@ export function createScene({ asset }) {
     controls.enablePan = true
     controls.maxDistance = 3.6
     controls.minPolarAngle = 0.02
-    controls.maxPolarAngle = 1.48
+    controls.maxPolarAngle = coast ? 1.42 : 1.44
     controls.update()
 
+    // Prevent camera from clipping through mountains, ground, cabin, lake cutaway walls, or underwater.
+    function clampCamera() {
+      if (coast) {
+        controls.target.x = THREE.MathUtils.clamp(controls.target.x, -1.6, 1.4)
+        controls.target.z = THREE.MathUtils.clamp(controls.target.z, -1.6, 1.2)
+        controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.12, 0.85)
+        let surf = 0.148
+        for (const [ox, oz] of [[0,0], [0.05,0], [-0.05,0], [0,0.05], [0,-0.05]]) {
+          surf = Math.max(surf, Math.abs(catchment.hit(camera.position.x + ox, camera.position.z + oz)))
+        }
+        camera.position.y = Math.max(camera.position.y, surf + 0.055, 0.19)
+        return
+      }
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -0.78, 0.78)
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -0.50, 0.50)
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.115, 0.62)
+
+      camera.position.y = Math.max(camera.position.y, 0.055)
+      const HX = 0.84, HZ = 0.56, PAD = 0.055
+      const cx = camera.position.x, cz = camera.position.z
+      if (Math.abs(cx) < HX + PAD && Math.abs(cz) < HZ + PAD) {
+        let surfY = LAKE.level
+        for (const [ox, oz] of [[0,0], [0.042,0], [-0.042,0], [0,0.042], [0,-0.042]]) {
+          const sx = THREE.MathUtils.clamp(cx + ox, -HX, HX)
+          const sz = THREE.MathUtils.clamp(cz + oz, -HZ, HZ)
+          surfY = Math.max(surfY, heightAt(sx, sz))
+        }
+        if (Math.hypot(cx + 0.38, cz - 0.18) < 0.11) {
+          surfY = Math.max(surfY, heightAt(-0.38, 0.18) + 0.105)
+        }
+        const minY = surfY + 0.052
+        if (camera.position.y < minY) {
+          const dxWall = (HX + PAD) - Math.abs(cx)
+          const dzWall = (HZ + PAD) - Math.abs(cz)
+          if (camera.position.y < surfY - 0.02 && Math.min(dxWall, dzWall) < 0.075) {
+            if (dxWall < dzWall) camera.position.x = Math.sign(cx || 1) * (HX + PAD)
+            else camera.position.z = Math.sign(cz || 1) * (HZ + PAD)
+          } else {
+            camera.position.y = minY
+          }
+        }
+      }
+    }
+
+    function stopDrive(){
+      if(currentView==='drive'){
+        currentView='free'
+        hud.setDrive(false)
+      }
+    }
+    controls.addEventListener('start',stopDrive)
     const interactions = createToolInteractions({
       canvas, camera, controls, signal, terrain: landscape.mesh, water, clouds, mist, climate, windUniforms,
     })
     const hud = createHUD({
-      container, signal, settings, apply, climate,
+      driving:currentView==='drive',
+      container, signal, settings, apply, climate, world,
+      onWorld:onWorld ? next=>onWorld(next,{...settings}):null,
+      views:coast?Object.entries(coastViews).map(([id,[label]])=>[id,label]):undefined,
       onTool: interactions.setTool, onReset: resetCamera, onTime: applyDaylight,
     })
+    const savedSun=new THREE.Vector3(Infinity,0,0)
+    let lastShadow=-Infinity,lastSnow=-1,lastSeason
+    function refreshShadows(){
+      // The directional shadow map is independent of the orbit camera.
+      // Refresh during solar motion, accumulation and changes to the season.
+      if(lastSeason!==settings.season || Math.abs(lastSnow-sky.depth)>.065 ||
+         savedSun.distanceToSquared(sun.position)>.0004 ||
+         (elapsed-lastShadow>.5 && savedSun.distanceToSquared(sun.position)>1e-9)){
+        savedSun.copy(sun.position)
+        lastShadow=elapsed
+        lastSeason=settings.season
+        lastSnow=sky.depth
+        sun.shadow.needsUpdate=true
+      }
+    }
     let elapsed = 0
     return {
-      update(dt) {
+      update(dt,cloudSteps=16) {
+        clouds.setSteps(cloudSteps)
         elapsed += dt
         interactions.update(dt)
+        if(coast&&currentView==='drive')landscape.follow(camera,controls.target)
         controls.update()
+        clampCamera()
+        vegetation.updateDetail?.(camera)
         const wind = climate.wind + climate.gust
         windUniforms.time.value = elapsed
         windUniforms.wind.value = wind
         clouds.update(elapsed, dt, wind, climate.cover, camera, sun)
         updateWeather(Math.min(.1,dt))
+        refreshShadows()
         rain.update(elapsed,dt,wind,sky.fall)
         snow.update(elapsed,dt,wind,sky.snow)
         window.__TERRARIUM_WEATHER__ = {
@@ -376,7 +473,7 @@ export function createScene({ asset }) {
           raining: rain.points.visible, snowDepth:sky.depth, wetness:sky.wet, lakeHits:water.group.userData.rainImpacts||0,
         }
         birds.update(elapsed)
-        cabin.updateSmoke(elapsed + 2.5)
+        cabin.updateSmoke?.(elapsed + 2.5)
         water.update(elapsed,wind,sky.fall)
         mist.update(elapsed, wind)
         hud.update(dt)
@@ -392,13 +489,18 @@ export function createScene({ asset }) {
   return {
     scene, camera, play,
     dispose() {
-      off()
-      water.dispose()
-      const resources = new Set()
+      off?.()
+      clouds.dispose()
+      vegetation.dispose?.()
+      water.dispose?.()
+      const resources = new Set(Object.values(mats).filter(m=>m?.isMaterial))
       scene.traverse((object) => {
         if (object.geometry) resources.add(object.geometry)
         for (const m of [object.material].flat()) if (m) resources.add(m)
       })
+      for(const mat of resources)if(mat.isMaterial){
+        for(const prop of Object.values(mat))if(prop?.isTexture)resources.add(prop)
+      }
       for (const r of resources) r.dispose()
       scene.environment?.dispose()
       scene.background?.dispose()

@@ -53,8 +53,8 @@ const RIPPLE_GLSL = /* glsl */`
     float cyc = floor(tt), life = fract(tt);
     vec3 h = gHash3(id + seed + cyc * 7.31);
     vec3 hc = gHash3(id.yx + cyc * 3.71 + seed * 5.0);
-    float rmax = mix(0.12, 0.40, h.x * h.x);
-    vec2 c = mix(vec2(rmax + 0.05), vec2(0.95 - rmax), hc.xy);
+    float rmax = mix(0.10, 0.30, h.x * h.x);
+    vec2 c = mix(vec2(rmax + 0.08), vec2(0.92 - rmax), hc.xy);
     vec2 dv = fract(q) - c; float d = length(dv);
     float rad = life * rmax;
     float ring = sin(clamp((d - rad) * 75.0, -3.14159, 3.14159)) * smoothstep(0.065, 0.0, abs(d - rad));
@@ -733,8 +733,8 @@ export function createWater(mats, sun) {
   headwater.name = '山涧上游'
   headwater.renderOrder = 2
   group.add(headwater)
-  const crown = new THREE.Mesh(new THREE.CircleGeometry(0.022,32),foamMat)
-  crown.position.set(-0.065,0.365,-0.340)
+  const crown = new THREE.Mesh(new THREE.CircleGeometry(0.017,32),foamMat)
+  crown.position.set(-0.065,0.361,-0.340)
   crown.rotation.x = -Math.PI/2
   crown.renderOrder = 4
   group.add(crown)
@@ -774,7 +774,7 @@ export function createWater(mats, sun) {
 
   // ---- 6. 湖底几何体与 evanw/webgl-water 动态双频焦散投影 ----
   const bed = new THREE.Mesh(lakeGeo, mats.lakeBed)
-  bed.position.set(LAKE.x, LAKE.bed, LAKE.z)
+  bed.position.set(LAKE.x, LAKE.bed - 0.002, LAKE.z)
   bed.name = '湖底'
   mats.lakeBed.onBeforeCompile = (shader) => {
     shader.uniforms.uSky=uniforms.sky
@@ -999,19 +999,21 @@ export function createWater(mats, sun) {
       gl_FragColor.rgb += vec3(0.67,0.91,0.94) * sparkle * 0.36;
       gl_FragColor.rgb += vec3(0.01,0.08,0.06) * (1.0-depthBlend);
       // Project a broken path of light down the lake from the distant source.
-      vec2 toEye=normalize(cameraPosition.xz-vec2(.25,.36)+vec2(.0001));
-      vec2 across=vec2(toEye.y,-toEye.x);
-      float source=mix(uMoon.x,uSky.w,uSky.z);
-      vec2 delta=wxz-vec2(.25,.36);
-      float jitter=(crest-.5)*.082+waterSlope.x*.053;
-      float lateral=dot(delta,across)-(source-.25)*(.34-.61*dot(delta,toEye))+jitter;
-      float stripe=exp(-lateral*lateral*470.);
-      float shards=fbm(wxz*vec2(26.,178.)+vec2(.45,-.95)*uTime+waterSlope*.72);
-      float path=(.19+smoothstep(.51,.79,shards)*2.3)*stripe+.085*exp(-lateral*lateral*65.);
-      float facing=smoothstep(-.15,.55,dot(toEye,normalize(vec2(.25-source,.91))));
-      gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.024,.093,.185)+min(gl_FragColor.rgb,vec3(.72))*.26,1.-uSky.x);
-      gl_FragColor.a=clamp(gl_FragColor.a+stripe*uSky.y*.29,0.,1.);
-      gl_FragColor.rgb+=path*facing*(1.-shore)*(vec3(.44,.78,1.15)*uSky.y+vec3(1.,.49,.21)*uSky.z);
+      if(uSky.y+uSky.z>.001){
+        vec2 toEye=normalize(cameraPosition.xz-vec2(.25,.36)+vec2(.0001));
+        vec2 across=vec2(toEye.y,-toEye.x);
+        float source=mix(uMoon.x,uSky.w,uSky.z);
+        vec2 delta=wxz-vec2(.25,.36);
+        float jitter=(crest-.5)*.082+waterSlope.x*.053;
+        float lateral=dot(delta,across)-(source-.25)*(.34-.61*dot(delta,toEye))+jitter;
+        float stripe=exp(-lateral*lateral*470.);
+        float shards=fbm(wxz*vec2(26.,178.)+vec2(.45,-.95)*uTime+waterSlope*.72);
+        float path=(.19+smoothstep(.51,.79,shards)*2.3)*stripe+.085*exp(-lateral*lateral*65.);
+        float facing=smoothstep(-.15,.55,dot(toEye,normalize(vec2(.25-source,.91))));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.024,.093,.185)+min(gl_FragColor.rgb,vec3(.72))*.26,1.-uSky.x);
+        gl_FragColor.a=clamp(gl_FragColor.a+stripe*uSky.y*.29,0.,1.);
+        gl_FragColor.rgb+=path*facing*(1.-shore)*(vec3(.44,.78,1.15)*uSky.y+vec3(1.,.49,.21)*uSky.z);
+      }
 
     `)
   }
@@ -1138,16 +1140,25 @@ export function createWater(mats, sun) {
   mooringStake.receiveShadow = true
   group.add(mooringStake)
 
-  // 滩头平缓天然垫脚石（小径通向水边的自然石阶）
+  // 滩头平缓天然垫脚石（水蚀自然卵石踏石，替代生硬棱柱）
   const shoreStoneGeos = []
   const shoreStones = [
-    [0.082, 0.378, 0.016, 0.006],
-    [0.096, 0.388, 0.014, 0.005],
-    [0.108, 0.372, 0.013, 0.005],
+    [0.082, 0.378, 0.015, 0.006, 0.4],
+    [0.096, 0.388, 0.013, 0.005, 1.9],
+    [0.108, 0.372, 0.012, 0.005, 3.1],
   ]
-  for (const [sx, sz, sr, sh] of shoreStones) {
-    const sGeo = new THREE.CylinderGeometry(sr, sr * 1.15, sh, 7)
-    sGeo.translate(sx, heightAt(sx, sz) + sh * 0.25, sz)
+  for (const [sx, sz, sr, sh, rot] of shoreStones) {
+    const sGeo = new THREE.IcosahedronGeometry(1, 1)
+    const sp = sGeo.attributes.position
+    for (let k = 0; k < sp.count; k++) {
+      const px = sp.getX(k), py = sp.getY(k), pz = sp.getZ(k)
+      const w = 1.0 + Math.sin(px * 4.1 + rot) * 0.14 + Math.cos(pz * 3.5) * 0.10
+      sp.setXYZ(k, px * sr * 1.15 * w, py * sh * 0.85 * w, pz * sr * 0.95 * w)
+    }
+    sGeo.computeVertexNormals()
+    metricUV(sGeo, 0.4)
+    sGeo.rotateY(rot)
+    sGeo.translate(sx, heightAt(sx, sz) + sh * 0.18, sz)
     shoreStoneGeos.push(sGeo)
   }
   const shoreStonesMesh = new THREE.Mesh(mergeGeometries(shoreStoneGeos), mats.rock)
@@ -1273,7 +1284,7 @@ export function createWater(mats, sun) {
       waterField.addDrop(inlet.x, inlet.z, 0.18)
       lastInletDrop = t
     }
-    waterField.update(dt,wind)
+    if(water.visible) waterField.update(dt,wind)
     if(lifeGroup.visible) life.update(t,dt,wind)
   }
 

@@ -281,17 +281,15 @@ export function createMaterials() {
   })
 
   const terrain = new THREE.MeshStandardMaterial({
-    name: '地形 · 岩雪与草甸', vertexColors: true, roughness: 0.86, metalness: 0.02,
-    map: mineral.map, normalMap: mineral.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
-    roughnessMap: mineral.roughnessMap,
+    name: '地形 · 岩雪与草甸', vertexColors: true, roughness: 0.88, metalness: 0.01,
   })
   const rock = new THREE.MeshStandardMaterial({
-    name: '散石 · 灰岩', color: '#888278', ...mineral, roughness: 0.88,
-    normalScale: new THREE.Vector2(0.65, 0.65),
+    name: '散石 · 灰岩', color: '#888278', ...mineral, roughness: 0.90, flatShading: true,
+    normalScale: new THREE.Vector2(0.28, 0.28),
   })
   const pine = new THREE.MeshStandardMaterial({
-    name: '松树 · 针叶', color: '#FFFFFF', ...needleTex, side: THREE.DoubleSide, roughness: 0.78, metalness: 0.01,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    name: '松树 · 针叶', color: '#FFFFFF', ...needleTex, side: THREE.DoubleSide, roughness: 0.86, metalness: 0.01,
+    normalScale: new THREE.Vector2(0.22, 0.22),
   })
   const pineSnow = new THREE.MeshStandardMaterial({
     name: '松树 · 枝头积雪', side: THREE.DoubleSide, color: '#E8ECEF', ...snowTex, roughness: 0.9,
@@ -441,7 +439,7 @@ export function createMaterials() {
           }
         }
       }
-      return inLeaf ? [lum * 0.94, lum * 1.04, lum * 0.90, 1.0] : [0, 0, 0, 0]
+      return inLeaf ? [lum * 0.94, lum * 1.04, lum * 0.90, 1.0] : [0.78, 0.88, 0.75, 0.0]
     })
   })()
 
@@ -458,16 +456,15 @@ export function createMaterials() {
   // 丰满自然阔叶林材质（原型图多孔叶簇，支持自然绿意微变色）
   const broadleaf = new THREE.MeshStandardMaterial({
     name: '阔叶树 · 原型多孔叶簇', color: '#FFFFFF', map: leafCardTex,
-    normalMap: leafTex.normalMap, normalScale: new THREE.Vector2(0.40, 0.40),
-    alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.46, metalness: 0.01,
+    normalMap: leafTex.normalMap, normalScale: new THREE.Vector2(0.18, 0.18),
+    alphaTest: 0.44, side: THREE.DoubleSide, roughness: 0.68, metalness: 0.0,
   })
   const broadleafTrunk = new THREE.MeshStandardMaterial({
-    name: '阔叶树 · 原型白桦树干', map: birchBark, roughness: 0.78, metalness: 0.02,
-    normalMap: barkTex.normalMap, normalScale: new THREE.Vector2(0.60, 0.60),
+    name: '阔叶树 · 原型白桦树干', map: birchBark, roughness: 0.82, metalness: 0.01,
+    normalMap: barkTex.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
   })
   const shrub = new THREE.MeshStandardMaterial({
-    name: '灌木 · 丛绿', color: '#54883A', roughness: 0.75,
-    normalMap: leafTex.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
+    name: '灌木 · 丛绿', color: '#54883A', vertexColors: true, roughness: 0.88, flatShading: false,
   })
 
   // 原型图 3D 立体草叶材质（支持风动与次表面散射）

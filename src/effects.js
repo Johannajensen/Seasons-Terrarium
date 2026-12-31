@@ -37,22 +37,12 @@ const CLOUD_FRAG = /* glsl */`
   #include <common>
   #include <logdepthbuf_pars_fragment>
 
-  float hash13(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.zyx + 31.32);
-    return fract((p.x + p.y) * p.z);
-  }
-
+  // One trilinear lookup replaces eight hashes per noise octave.
+  uniform highp sampler3D uHumidity;
+  uniform int uSteps;
   float noise3(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mix(hash13(i + vec3(0,0,0)), hash13(i + vec3(1,0,0)), f.x),
-          mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x),
-          mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z
-    );
+    vec3 f=fract(p);
+    return texture(uHumidity,(floor(p)+f*f*(3.-2.*f)+.5)/64.).r;
   }
 
   // Advected humidity in a tapered layer. Low-frequency flow moves the
@@ -65,6 +55,7 @@ const CLOUD_FRAG = /* glsl */`
       p -= uPinchPull * falloff;
     }
 
+    if (dot(p.xz,p.xz)>.36) return 0.;
     vec3 q = p + vec3(uSeed*2.31, uSeed*.52, uSeed*1.8);
     float clock = uTime * (0.096 + 0.014*sin(uSeed));
     vec3 drift = vec3(-clock, -clock*.13, clock*.29);
@@ -101,7 +92,7 @@ const CLOUD_FRAG = /* glsl */`
     float farT = min(min(hi.x, hi.y), hi.z);
     if (farT <= nearT) discard;
 
-    float stepLen = (farT - nearT) / 40.0;
+    float stepLen = (farT - nearT) / float(uSteps);
     // 随机抖动初始采样步长，彻底杜绝切片伪影（Ray Jittering / Dithering）
     float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     float t = nearT + stepLen * dither;
@@ -112,16 +103,14 @@ const CLOUD_FRAG = /* glsl */`
     float forwardScatter = pow(max(0.0, cosTheta), 3.6) * 1.6;
     float backScatter = pow(max(0.0, -cosTheta), 2.2) * 0.35;
 
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < uSteps; i++) {
       vec3 local = ro + rd * t;
       vec3 p = local / BOX_SIZE; // 严格映射到 [-0.5, 0.5]
 
       float density = evalDensity(p);
       if (density > 0.003) {
         // Integrate light through the volume without a solid surface normal.
-        float optical = evalDensity(p+sunDir*.045)*.54
-                      + evalDensity(p+sunDir*.114)*.32
-                      + evalDensity(p+sunDir*.24)*.14;
+        float optical = density*.29+evalDensity(p+sunDir*.106)*.71;
         float trans = exp(-3.25*optical);
         float sky = smoothstep(-.27,.29,p.y);
         vec3 shade = mix(uShadowColor*(.64+.38*sky),uLitColor,trans*.68+sky*.27);
@@ -151,6 +140,21 @@ export function createClouds(mats) {
   const group = new THREE.Group()
   group.name = '漂浮云朵'
   const rand = rng(99)
+  // Shared, tileable 256 KiB volume. Keep the original noise field around
+  // the cloud seeds so the main silhouettes remain recognisable.
+  const voxels=new Uint8Array(64**3)
+  const fract=x=>x-Math.floor(x)
+  for(let i=0;i<voxels.length;i++){
+    const x=fract((i&63)*.1031), y=fract(((i>>6)&63)*.1031), z=fract((i>>12)*.1031)
+    const d=x*(z+31.32)+y*(y+31.32)+z*(x+31.32)
+    voxels[i]=Math.round(255*fract((x+y+2*d)*(z+d)))
+  }
+  const humidity=new THREE.Data3DTexture(voxels,64,64,64)
+  humidity.format=THREE.RedFormat
+  humidity.wrapS=humidity.wrapT=humidity.wrapR=THREE.RepeatWrapping
+  humidity.minFilter=humidity.magFilter=THREE.LinearFilter
+  humidity.needsUpdate=true
+  const steps={value:16}
   const clouds = []
   const cloudGeo = new THREE.BoxGeometry(1.3, 0.72, 1.05)
   const defaultSunPosition = new THREE.Vector3(-1.6, 2.3, 1.6)
@@ -186,6 +190,7 @@ export function createClouds(mats) {
     const material = new THREE.ShaderMaterial({
       name: `云 · 动态体积 ${slot + 1}`,
       uniforms: {
+        uHumidity:{value:humidity}, uSteps:steps,
         uCameraLocal: { value: new THREE.Vector3() },
         uSunDirLocal: { value: new THREE.Vector3(-0.6, 0.8, 0.5).normalize() },
         uLitColor: { value: new THREE.Color(palettes.clear.lit) },
@@ -483,6 +488,8 @@ export function createClouds(mats) {
     group, update, addCloud, getCloudMeshes, findCloudByMesh,
     startPinch, dragPinch, releasePinch, setWeather, getState,
     isRainReady: () => rainReady,
+    setSteps(value){steps.value=value},
+    dispose(){humidity.dispose()},
   }
 }
 

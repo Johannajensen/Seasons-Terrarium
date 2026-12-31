@@ -16,7 +16,9 @@ export function createToolInteractions({
 
   let downPos = new THREE.Vector2()
   let downTime = 0
+  let pressed=null
   let activeCloud = null
+  let pendingWind=null
   const dragPlane = new THREE.Plane()
   const camDir = new THREE.Vector3()
 
@@ -39,6 +41,7 @@ export function createToolInteractions({
   }
 
   function isWaterHit(point, hits = []) {
+    if(water.isSurface)return water.isSurface(hits[0])
     if (hits.some(h => h.object?.name && /水|河|湖|潭/.test(h.object.name))) return true
     if (!point) return false
     // 1. 湖泊区域判断
@@ -100,12 +103,12 @@ export function createToolInteractions({
     }
 
     if (tool !== 'wind') return
-    const p = locate(event)
-    if (p) gustAt(p)
+    pendingWind=event
   }
 
   function onPointerDown(event) {
     if (event.button !== 0) return
+    pressed=event.pointerId
     downPos.set(event.clientX, event.clientY)
     downTime = performance.now()
 
@@ -156,6 +159,8 @@ export function createToolInteractions({
   }
 
   function onPointerUp(event) {
+    if(pressed!==event.pointerId)return
+    pressed=null
     if (event.button !== 0 && activeCloud === null) return
 
     if (activeCloud) {
@@ -189,6 +194,7 @@ export function createToolInteractions({
   }
 
   function setTool(next) {
+    pendingWind=null
     tool = next
     controls.enabled = tool === 'hand'
     canvas.dataset.tool = tool
@@ -196,14 +202,19 @@ export function createToolInteractions({
   }
 
   function update(dt) {
+    // Trackpads can deliver several moves between two displayed frames.
+    if(pendingWind){
+      const point=locate(pendingWind)
+      pendingWind=null
+      if(point)gustAt(point)
+    }
     climate.gust = Math.max(0, climate.gust - dt * 0.48)
     windUniforms.gust.value.w = climate.gust
   }
 
   canvas.addEventListener('pointermove', onPointerMove, { signal })
   canvas.addEventListener('pointerdown', onPointerDown, { signal })
-  canvas.addEventListener('pointerup', onPointerUp, { signal })
-  window.addEventListener('pointerup', onPointerUp, { signal })
+  window.addEventListener('pointerup', onPointerUp, { signal, capture:true })
   signal.addEventListener('abort', () => { canvas.style.cursor = '' }, { once: true })
   setTool('hand')
   return { setTool, update }

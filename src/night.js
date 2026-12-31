@@ -6,121 +6,161 @@ const tau = Math.PI * 2
 export function solarTime(hour) {
   const phase = (hour - 6) * tau / 24
   const elevation = Math.sin(phase)
-  const day = smooth(elevation,-.19,.24)
-  const twilight = Math.exp(-((elevation-.035)**2)/.033)
-  const night = 1-smooth(elevation,-.36,.015)
-  const moon = new THREE.Vector3(.25+.38*Math.cos(phase),.48-.425*elevation,-.535)
-  return {phase,elevation,day,twilight,night,moon}
+  const day = smooth(elevation, -.19, .24)
+  const twilight = Math.exp(-((elevation - .035) ** 2) / .033)
+  const night = 1 - smooth(elevation, -.36, .015)
+  const moon = new THREE.Vector3(.25 + .38 * Math.cos(phase), .48 - .425 * elevation, -.535)
+  return { phase, elevation, day, twilight, night, moon }
 }
 
 // A miniature sky behind the ridgeline. Clouds pass in front of both discs.
-export function createNight(cabin) {
+export function createNight(cabin, coast = false) {
   const group = new THREE.Group()
   group.name = '山野 · 昼夜'
   const uniforms = {
-    moment:{value:0}, moon:{value:new THREE.Vector3()}, solar:{value:new THREE.Vector2()},
-    light:{value:new THREE.Vector4()}, visibility:{value:1}, bugs:{value:0}
+    moment: { value: 0 }, moon: { value: new THREE.Vector3(0, 0, -1) }, solar: { value: new THREE.Vector3(0, 0, -1) },
+    light: { value: new THREE.Vector4() }, visibility: { value: 1 }, bugs: { value: 0 }
   }
-  // One screen-sized sky beyond the terrain, independent of the platform edges.
-  const dome=new THREE.PlaneGeometry(2,2)
-  uniforms.flash={value:0}
-  const sky = new THREE.Mesh(dome,new THREE.ShaderMaterial({
-    depthTest:false,depthWrite:false,uniforms,
-    vertexShader:`
-      varying vec2 pos;
-
+  // True 3D world-space sky dome so distant peaks, stars, sun & moon track camera pitch, yaw & zoom naturally.
+  const dome = new THREE.PlaneGeometry(2, 2)
+  uniforms.flash = { value: 0 }
+  uniforms.veranda = { value: 0 }
+  const sky = new THREE.Mesh(dome, new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, uniforms, defines: coast ? { BAY: 1 } : {},
+    vertexShader: `
+      varying vec3 vWorldRay;
       void main(){
-
-        float aspect=projectionMatrix[1][1]/projectionMatrix[0][0];
-        pos=vec2((uv.x-.5)*aspect*1.9,.377+(uv.y-.5)*1.9);
+        vec3 viewRay=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.);
+        vWorldRay=viewRay*mat3(viewMatrix);
         gl_Position=vec4(position.xy,1.,1.);
       }`,
-    fragmentShader:`
-      varying vec2 pos;
+    fragmentShader: `
+      varying vec3 vWorldRay;
 
-      uniform float flash;
+      uniform float flash,veranda;
       uniform vec4 light;
       uniform float moment,visibility;
-      uniform vec3 moon;
-      uniform vec2 solar;
+      uniform vec3 moon,solar;
       float hash(vec2 p){
         vec3 s=fract(p.xyx*vec3(.1031,.1030,.0973));
         s+=dot(s,s.yzx+33.33);
         return fract((s.x+s.y)*s.z);
       }
+      vec3 hash33(vec3 p){
+        p=fract(p*vec3(.1031,.1030,.0973));
+        p+=dot(p,p.yxz+33.33);
+        return fract((p.xxy+p.yxx)*p.zyx);
+      }
       float noise(vec2 p){
         vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
       }
-      vec3 stars(vec2 p){
-        vec2 cell=floor(p);
-        float s=hash(cell);
-        vec2 offset=vec2(hash(cell+13.),hash(cell+53.))*.74+.13;
-        vec2 d=fract(p)-offset;
-        float radius=.01+.047*pow(s,6.);
-        float px=max(fwidth(p.x),fwidth(p.y));
-        float point=1.-smoothstep(.0,max(radius,px*1.08),length(d));
-        float flicker=.84+.16*sin(moment*(.7+1.6*s)+offset.y*64.);
-        return mix(vec3(.56,.76,1.),vec3(1.,.93,.76),offset.x)*flicker*
-          smoothstep(.45,.86,s)*(point*min(1.,radius*1.7/px)+.22*exp(-length(d)*22.));
+      // Seamless 360-degree horizon ridge noise sampled on the XZ unit circle.
+      float ringFbm(vec2 ring, float scale, vec2 seed){
+        float n1=noise(ring*scale+seed);
+        float n2=noise(ring*(scale*2.4)+seed*1.7);
+        float n3=noise(ring*(scale*5.2)+seed*2.9);
+        return n1*.60+n2*.28+n3*.12;
+      }
+      vec3 stars(vec3 dir, float scale){
+        vec3 p=dir*scale;
+        vec3 cell=floor(p);
+        vec3 f=fract(p);
+        vec3 h=hash33(cell);
+        vec3 offset=.16+.68*hash33(cell+17.3);
+        float d=length(f-offset);
+        float px=max(length(fwidth(p)),.015);
+        float radius=.022+.055*pow(h.x,6.);
+        float point=1.-smoothstep(.0,max(radius,px*1.15),d);
+        float flicker=.84+.16*sin(moment*(.7+1.6*h.y)+h.z*64.);
+        return mix(vec3(.56,.76,1.),vec3(1.,.93,.76),h.z)*flicker*
+          smoothstep(.48,.88,h.x)*(point*min(1.,radius*1.4/px)+.18*exp(-d*14.));
       }
       void main(){
+        vec3 dir=normalize(vWorldRay);
+        float elev=asin(clamp(dir.y,-1.,1.))+veranda*.09;
+        vec2 ring=normalize(dir.xz+vec2(1e-5));
 
         float n=light.x, dusk=light.y, rise=light.z;
-        float h=smoothstep(.32,1.34,pos.y);
+        float h=smoothstep(-.18,.56,elev);
         vec3 col=mix(vec3(.105,.235,.367),vec3(.016,.036,.114),h);
-        float haze=noise(pos*vec2(3.,29.)+moment*.006)*.65+noise(pos*vec2(10.,58.))*.35;
-        float band=exp(-pow(abs(pos.y-.52+.052*(haze-.5))*4.1,2.));
-        float distanceSun=length(pos-solar);
-        float glow=exp(-distanceSun*3.8);
-        vec3 apricot=mix(vec3(1.,.36,.17),vec3(1.,.61,.36),rise);
-        col=mix(col,mix(vec3(.27,.25,.49),apricot,clamp(.50*band+.81*glow+.32*(haze-.5),0.,1.)),dusk);
-        col+=visibility*n*smoothstep(.35,.74,pos.y)*(stars(pos*23.)+stars(pos*37.+8.)*.58);
-        vec2 q=(pos-moon.xy)/.052;
-        float r=length(q);
-        float lum=.91+.09*noise(q*4.)-.11*smoothstep(.44,.73,noise(q*2.)*.6+noise(q*8.)*.4);
-        float disc=1.-smoothstep(.96,1.02,r);
-        col+=n*visibility*vec3(.62,.79,1.)*(.30*exp(-r*.62)+.34*exp(-abs(r-1.)*3.5));
-        col=mix(col,vec3(.96,.98,1.)*lum,n*visibility*disc);
-        col+=visibility*dusk*(apricot*.39*exp(-distanceSun*9.)+vec3(1.,.87,.58)*(1.-smoothstep(.038,.042,distanceSun)));
+        if(dusk>.001){
+          float haze=noise(vec2(atan(dir.x,dir.z)*2.5,elev*18.)+moment*.004)*.65+noise(ring*6.+elev*28.)*.35;
+          float band=exp(-pow(abs(elev-.02+.03*(haze-.5))*5.8,2.));
+          float distanceSun=length(dir-normalize(solar));
+          float glow=exp(-distanceSun*3.4);
+          vec3 apricot=mix(vec3(1.,.36,.17),vec3(1.,.61,.36),rise);
+          col=mix(col,mix(vec3(.27,.25,.49),apricot,clamp(.50*band+.81*glow+.28*(haze-.5),0.,1.)),dusk);
+          col+=visibility*dusk*(apricot*.38*exp(-distanceSun*7.5)+vec3(1.,.87,.58)*(1.-smoothstep(.026,.031,distanceSun)));
+        }
+        if(n>.001 && visibility>.001){
+          col+=visibility*n*smoothstep(-.16,.14,elev)*(stars(dir,26.)+stars(dir+.31,42.)*.55);
+          vec3 mDir=normalize(moon);
+          vec3 mRight=normalize(cross(vec3(0.,1.,0.),mDir));
+          vec3 mUp=cross(mDir,mRight);
+          vec2 q=vec2(dot(dir,mRight),dot(dir,mUp))/.034;
+          float facing=step(0.,dot(dir,mDir));
+          float r=length(q);
+          float lum=.91+.09*noise(q*4.)-.11*smoothstep(.44,.73,noise(q*2.)*.6+noise(q*8.)*.4);
+          float disc=(1.-smoothstep(.94,1.02,r))*facing;
+          float moonGlow=(.26*exp(-r*.58)+.28*exp(-abs(r-1.)*3.2))*facing;
+          col+=n*visibility*vec3(.62,.79,1.)*moonGlow;
+          col=mix(col,vec3(.96,.98,1.)*lum,n*visibility*disc);
+        }
         float day=light.w;
-        vec3 blue=mix(vec3(.83,.9,.87),vec3(.24,.51,.72),h);
+        vec3 blue=mix(vec3(.82,.89,.87),vec3(.24,.51,.72),h);
         blue=mix(vec3(.55,.65,.73),blue,visibility);
         col=mix(col,blue,day*(1.-dusk));
-        // Distant, desaturated peaks dissolve into valley mist.
-        float a=pos.x+.4*viewMatrix[0][2];
-        float ridge=.53+.26*noise(vec2(a*3.,8.))+.07*noise(vec2(a*13.,6.))+.023*noise(vec2(a*72.,9.));
-        float farHill=(1.-smoothstep(ridge-.008,ridge+.008,pos.y))*smoothstep(.34,.69,pos.y);
-        float nearRidge=.37+.24*noise(vec2(a*4.,17.))+.06*noise(vec2(a*22.,1.));
-        float nearHill=(1.-smoothstep(nearRidge-.006,nearRidge+.006,pos.y))*smoothstep(.18,.52,pos.y);
-        vec3 hill=mix(vec3(.028,.081,.15),vec3(.26,.47,.55),day);
-        col=mix(col,hill,.15*farHill+.21*nearHill);
-        vec3 valley=mix(vec3(.046,.102,.157),vec3(.47,.62,.65),day);
-        valley+=dusk*vec3(.14,.04,.024);
-        col=mix(valley,col,smoothstep(-.35,.48,pos.y));
+        #ifdef BAY
+        float horizon=-.165;
+        float head=.048*ringFbm(ring,2.2,vec2(8.,3.))+.018*noise(ring*9.+17.);
+        head*=smoothstep(.15,.75,abs(ring.x));
+        vec3 distant=mix(vec3(.047,.12,.22),vec3(.265,.593,.68),day);
+        distant+=dusk*vec3(.35,.039,-.063);
+        col=mix(col,distant,.5*(1.-smoothstep(horizon+head-.004,horizon+head+.004,elev)));
+        vec3 tide=mix(vec3(.026,.078,.158),vec3(.14,.46,.62),day);
+        tide+=dusk*vec3(.28,.055,.020);
+        float band=smoothstep(-.46,-.14,elev);
+        tide=mix(tide,col,band*.48);
+        col=mix(tide,col,smoothstep(horizon-.008,horizon+.004,elev));
+        #else
+        // Distant 360-degree alpine horizon peaks anchored in world space, dissolving softly into valley mist.
+        float farBase=ringFbm(ring,2.4,vec2(3.1,8.2));
+        float farRidge=-.135+.135*pow(farBase,1.25)+.022*noise(ring*11.+vec2(6.,2.));
+        float farHill=(1.-smoothstep(farRidge-.010,farRidge+.010,elev))*smoothstep(-.25,-.06,elev);
+        float nearBase=ringFbm(ring,3.4,vec2(14.7,1.9));
+        float nearRidge=-.185+.120*pow(nearBase,1.3)+.018*noise(ring*14.+vec2(1.,9.));
+        float nearHill=(1.-smoothstep(nearRidge-.008,nearRidge+.008,elev))*smoothstep(-.30,-.11,elev);
+        vec3 hill=mix(vec3(.032,.085,.15),vec3(.31,.49,.56),day);
+        hill+=dusk*vec3(.12,.045,.03);
+        col=mix(col,hill,.18*farHill+.22*nearHill);
+        vec3 valley=mix(vec3(.042,.095,.148),vec3(.50,.64,.67),day);
+        valley+=dusk*vec3(.13,.04,.024);
+        col=mix(valley,col,smoothstep(-.42,-.04,elev));
+        #endif
         col+=flash*.085;
         gl_FragColor=vec4(col,1.);
       }`
   }))
-  sky.frustumCulled=false
-  sky.renderOrder=-1000
-  sky.name='山野 · 天际'
+  sky.frustumCulled = false
+  sky.renderOrder = -1000
+  sky.name = '山野 · 天际'
   group.add(sky)
 
   // Each insect has a resting place, a short wandering flight and a pulse.
-  const geo=new THREE.BufferGeometry(), xyz=[], seeds=[]
-  let state=791
-  const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
-  for(let i=0;i<76;i++){
-    const x=rand()*1.42-.71, z=rand()*.5-.04
-    xyz.push(x,Math.max(LAKE.level,heightAt(x,z))+.028+rand()**2*.102,z)
-    seeds.push(rand()*tau,rand(),rand())
+  const geo = new THREE.BufferGeometry(), xyz = [], seeds = []
+  let state = 791
+  const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296)
+  for (let i = 0; i < (coast ? 0 : 76); i++) {
+    const x = rand() * 1.42 - .71, z = rand() * .5 - .04
+    xyz.push(x, Math.max(LAKE.level, heightAt(x, z)) + .028 + rand() ** 2 * .102, z)
+    seeds.push(rand() * tau, rand(), rand())
   }
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3))
-  geo.setAttribute('seed',new THREE.Float32BufferAttribute(seeds,3))
-  const fireflies=new THREE.Points(geo,new THREE.ShaderMaterial({
-    uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    vertexShader:`
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+  geo.setAttribute('seed', new THREE.Float32BufferAttribute(seeds, 3))
+  const fireflies = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
       #include <common>
       #include <logdepthbuf_pars_vertex>
       attribute vec3 seed;
@@ -135,7 +175,7 @@ export function createNight(cabin) {
         pulse=bugs*pow(.5+.5*sin(t*2.6+sin(t*.67)),3.)*smoothstep(.05,.24,-v.z);
         #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:`
+    fragmentShader: `
       #include <logdepthbuf_pars_fragment>
       varying float pulse;
       void main(){
@@ -145,14 +185,14 @@ export function createNight(cabin) {
         gl_FragColor=vec4(col,pulse*(1.-smoothstep(.75,1.,r)));
       }`
   }))
-  fireflies.renderOrder=6
+  fireflies.renderOrder = 6
   group.add(fireflies)
-  const lamps=[]
-  const haloUniform={value:0}
-  for(const [x,y,z,size] of [[-.026,.05,.053,.109],[.07,.05,0,.128],[.042,.052,.059,.051],[.068,.097,0,.038]]){
-    const halo=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.ShaderMaterial({
-      uniforms:{strength:haloUniform},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-      vertexShader:`
+  const lamps = []
+  const haloUniform = { value: 0 }
+  for (const [x, y, z, size] of [[-.026, .05, .053, .109], [.07, .05, 0, .128], [.042, .052, .059, .051], [.068, .097, 0, .038]]) {
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({
+      uniforms: { strength: haloUniform }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
         #include <common>
         #include <logdepthbuf_pars_vertex>
         varying vec2 v;
@@ -163,7 +203,7 @@ export function createNight(cabin) {
           gl_Position=projectionMatrix*anchor;
           #include <logdepthbuf_vertex>
         }`,
-      fragmentShader:`
+      fragmentShader: `
         #include <logdepthbuf_pars_fragment>
         varying vec2 v;
         uniform float strength;
@@ -173,29 +213,30 @@ export function createNight(cabin) {
           gl_FragColor=vec4(1.,.46,.085,strength*exp(-4.4*r)*(1.-smoothstep(.65,1.,r)));
         }`
     }))
-    halo.position.set(x,y,z)
-    halo.renderOrder=5
+    halo.position.set(x, y, z)
+    halo.renderOrder = 5
     cabin.group.add(halo)
   }
-  for(const [x,y,z,power] of [[-.026,.05,.064,.0012],[.081,.05,0,.0016],[.042,.052,.064,.00069]]){
-    const lamp=new THREE.PointLight('#ff9e46',0,.109,2)
-    lamp.position.set(x,y,z)
+  for (const [x, y, z, power] of [[-.026, .05, .064, .0012], [.081, .05, 0, .0016], [.042, .052, .064, .00069]]) {
+    const lamp = new THREE.PointLight('#ff9e46', 0, .109, 2)
+    lamp.position.set(x, y, z)
     cabin.group.add(lamp)
-    lamps.push({lamp,power})
+    lamps.push({ lamp, power })
   }
-  function update(clock,elapsed,cover,season,wet,flash=0) {
-    const {moon,phase,night,day,twilight,elevation}=clock
-    uniforms.moment.value=elapsed
-    uniforms.moon.value.copy(moon)
-    uniforms.solar.value.set(-.625*Math.cos(phase),.612+elevation*.83)
-    uniforms.light.value.set(night,twilight,Math.cos(phase)>0?1:0,day)
-    uniforms.visibility.value=(1-cover)**1.4
-    uniforms.flash.value=flash
-    uniforms.bugs.value=night*(season==='winter'?0:season==='summer'?1:.78)*(1-wet)*(1-cover)**2
-    fireflies.visible=uniforms.bugs.value>.005
-    const flame=(1-day+.48*twilight)*(1+.04*Math.sin(elapsed*4.2)+.02*Math.cos(elapsed*7.7))
-    for(const {lamp,power} of lamps) lamp.intensity=power*flame*5.3
-    haloUniform.value=.55*flame
+  function update(clock, elapsed, cover, season, wet, flash = 0) {
+    const { phase, night, day, twilight, elevation } = clock
+    uniforms.moment.value = elapsed
+    const mx = coast ? .48 + .20 * Math.cos(phase) : -.12 + .32 * Math.cos(phase)
+    uniforms.moon.value.set(mx, -.075 - .05 * elevation, -1).normalize()
+    uniforms.solar.value.set(-.85 * Math.cos(phase), -.02 + elevation * .36, -.8).normalize()
+    uniforms.light.value.set(night, twilight, Math.cos(phase) > 0 ? 1 : 0, day)
+    uniforms.visibility.value = (1 - cover) ** 1.4
+    uniforms.flash.value = flash
+    uniforms.bugs.value = night * (season === 'winter' ? 0 : season === 'summer' ? 1 : .78) * (1 - wet) * (1 - cover) ** 2
+    fireflies.visible = !coast && uniforms.bugs.value > .005
+    const flame = (1 - day + .48 * twilight) * (1 + .04 * Math.sin(elapsed * 4.2) + .02 * Math.cos(elapsed * 7.7))
+    for (const { lamp, power } of lamps) lamp.intensity = power * flame * 5.3
+    haloUniform.value = .55 * flame
   }
-  return {group,sky,update}
+  return { group, sky, update, setView(id) { uniforms.veranda.value = coast && (id === 'terrace' || id === 'drive') ? 1 : 0 } }
 }

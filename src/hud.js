@@ -12,6 +12,9 @@ const ICONS = {
 }
 
 const paths = {
+  drive:'M4 11 6 5h12l2 6M3 11h18v7H3Zm3 3h2m8 0h2M5 18v2m14-2v2',
+  coast:'M2 17q2 2 5 0t5 0 5 0 5 0M4 13h9V3Zm12-7v7h5Z',
+  valley:'M2 19 9 5l7 14Zm11-6 4-6 6 12h-4M6 11l3 1 2-2',
   spring:'M4 20 16 8M7 17C0 6 14 6 20 3c1 10-2 19-13 14Z',
   moon:'M20.8 14.2A9.2 9.2 0 0 1 9.8 3.1a9.2 9.2 0 1 0 11 11.1Z',
   clear:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
@@ -29,7 +32,7 @@ const seasons = [
 const weather = [
   ['clear','晴朗',0], ['wind','微风',-1], ['cloudy','多云',-2], ['rain','阵雨',-3], ['snow','降雪',-5],
 ]
-const views = [['home','全景复位'],['cabin','林间木屋'],['cabin-close','木屋近景'],['stream','溪流木桥'],['lake','湖畔'],['boat','木舟与睡莲'],['shoal','观鱼'],['mountain','雪山云海'],['waterfall','瀑布'],['top','俯瞰']]
+const valleyViews = [['home','全景复位'],['cabin','林间木屋'],['cabin-close','木屋近景'],['stream','溪流木桥'],['lake','湖畔'],['boat','木舟与睡莲'],['shoal','观鱼'],['mountain','雪山云海'],['waterfall','瀑布'],['top','俯瞰']]
 const TOOLS = [
   { id: 'hand', name: '观察', hint: '拖动旋转 · 滚轮缩放 · 点击湖面泛起涟漪' },
   { id: 'wind', name: '唤风', hint: '滑动鼠标引发阵风，树冠与水波泛起涟漪' },
@@ -79,7 +82,9 @@ function createWindAudio() {
   }
 }
 
-export function createHUD({ container, signal, settings, apply, climate, onTool, onReset, onTime }) {
+export function createHUD({ container, signal, settings, apply, climate, onTool, onReset, onTime, world, onWorld, views=valleyViews, driving=false }) {
+  const coast=world==='coast'
+  const tools=coast?TOOLS.map(t=>({...t,hint:t.hint.replace('湖面','海面').replace('树冠与水波泛起涟漪','海面泛起波纹').replace('草甸','岸边')})):TOOLS
   const style = document.createElement('style')
   style.textContent = `
 .th-root,.th-restore{--ink:#fff8e9;--muted:#d2cebf;--accent:#cce5a4;--edge:clamp(16px,2.3vw,42px);font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);position:absolute;z-index:20}
@@ -92,7 +97,7 @@ export function createHUD({ container, signal, settings, apply, climate, onTool,
 .th-root button:active{transform:scale(.96)}
 .th-root button[aria-pressed=true],.th-root .play{background:var(--accent)!important;color:#182319!important}
 .th-root :focus-visible,.th-restore:focus-visible{outline:2px solid white;outline-offset:3px}
-.th-root .glass,button.th-restore{pointer-events:auto;background:linear-gradient(125deg,#252920ed,#121714de)!important;border:1px solid #fff5cf30!important;box-shadow:inset 0 1px #ffffff0d,0 8px 30px #0003;backdrop-filter:blur(22px);border-radius:20px!important;padding:5px;display:flex;align-items:center;gap:3px}
+.th-root .glass,button.th-restore{pointer-events:auto;background:linear-gradient(125deg,#252920ed,#121714de)!important;border:1px solid #fff5cf30!important;box-shadow:inset 0 1px #ffffff0d,0 8px 30px #0003;border-radius:20px!important;padding:5px;display:flex;align-items:center;gap:3px}
 .th-root .bar{position:absolute;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between}
 .th-root .top,button.th-restore{top:max(22px,env(safe-area-inset-top))}
 button.th-restore{right:var(--edge);opacity:.65}
@@ -178,6 +183,12 @@ button.th-restore{right:var(--edge);opacity:.65}
 @media(max-height:500px) and (min-width:741px){
 .th-root .seasons button{padding:0 10px}
 }
+.th-root .worlds{width:max-content;white-space:nowrap;position:absolute;left:var(--edge);top:88px;padding:3px;border-radius:24px!important}
+.th-root .worlds button{height:34px;padding:0 12px;font-size:13px!important;border-radius:20px!important;gap:6px}
+.th-root .worlds svg{width:18px}
+@media(max-width:740px){.th-root .worlds{top:134px;left:50%;transform:translateX(-50%)}}
+@media(max-width:360px){.th-root .worlds button{padding:0 8px}}
+@media(max-height:560px){.th-root .worlds{top:70px;left:var(--edge);transform:none}}
   `
   const root = document.createElement('div')
   root.className = 'th-root'
@@ -194,6 +205,11 @@ button.th-restore{right:var(--edge);opacity:.65}
       </div>
       <div class="actions glass">${iconButton('soundOff','环境音')}${iconButton('fullscreen','全屏')}${iconButton('hide','隐藏界面 · H')}</div>
     </div>
+    <div class="glass worlds" role="group" aria-label="切换世界" ${onWorld?'':'hidden'}>
+      <button data-world="valley">${ICONS.valley}山湖</button>
+      <button data-world="coast">${ICONS.coast}海岛</button>
+      ${coast?'<button class="drive">'+ICONS.drive+'环岛兜风</button>':''}
+    </div>
     <div class="bottom bar">
       <div class="clock glass">
         ${iconButton('play','播放时间')}
@@ -201,7 +217,7 @@ button.th-restore{right:var(--edge);opacity:.65}
         <input type="range" aria-label="昼夜时间" min="0" max="1439" step="1"></div>
       </div>
       <div class="dock center glass" role="group" aria-label="互动工具">
-        ${TOOLS.map(t=>`<button data-tool="${t.id}" title="${t.hint}">${ICONS[t.id]}${t.name}</button>`).join('')}
+        ${tools.map(t=>`<button data-tool="${t.id}" title="${t.hint}">${ICONS[t.id]}${t.name}</button>`).join('')}
         <button class="view" aria-expanded="false">${ICONS.view}视角</button>
       </div>
       <div class="forecast glass"><button aria-expanded="false" title="切换天气 · T"></button></div>
@@ -218,6 +234,20 @@ button.th-restore{right:var(--edge);opacity:.65}
   const get = q => root.querySelector(q)
   const forecast = get('.forecast button'), play = get('.play'), slider = get('input')
   const hint = get('.hint'), sound = get('.soundOff')
+  const ride=get('.drive')
+  function setDrive(active){
+    if(!ride)return
+    driving=active
+    ride.innerHTML=ICONS.drive+(active?'回到全景':'环岛兜风')
+    ride.setAttribute('aria-pressed',String(active))
+  }
+  setDrive(driving)
+  if(ride)ride.onclick=()=>{
+    menu()
+    selectTool('hand',false)
+    setDrive(!driving)
+    onReset(driving?'drive':null)
+  }
   const menus = [[forecast,get('.popup')],[get('.view'),get('.views')]]
   let timer, autoTime = false
   function menu(active) {
@@ -267,7 +297,7 @@ button.th-restore{right:var(--edge);opacity:.65}
     mark('tool',id)
     onTool(id)
     if (!show) return
-    hint.textContent = TOOLS.find(t=>t.id===id).hint
+    hint.textContent = tools.find(t=>t.id===id).hint
     hint.hidden = false
     clearTimeout(timer)
     timer = setTimeout(()=>hint.hidden=true,3200)
@@ -275,8 +305,10 @@ button.th-restore{right:var(--edge);opacity:.65}
   root.addEventListener('click',e=>{
     const data = e.target.closest('button')?.dataset
     if (!data) return
+    if(data.world&&data.world!==world)return onWorld?.(data.world)
     if (data.tool) selectTool(data.tool)
     if (data.view) {
+      setDrive(data.view==='drive')
       onReset(data.view==='home'?null:data.view)
       menu()
       get('.view').focus()
@@ -329,8 +361,10 @@ button.th-restore{right:var(--edge);opacity:.65}
   },{signal})
   refresh()
   timeUI()
+  mark('world',world)
   selectTool('hand',false)
   return {
+    setDrive,
     update(dt) {
       if (autoTime) {
         settings.time = (settings.time + dt*.25) % 24
